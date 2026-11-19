@@ -93,7 +93,6 @@ def test_provenance_takes_measured_values():
     p = sr.provenance("T6", "pair-1", u_epoch_ns=180.0, k=2.0, a_level_provenance="measured")
     assert (p["u_epoch_ns"], p["a_level_provenance"], p["origin"]) == (180.0, "measured", "t6_anchor")
     assert sr.provenance("T6") == sr.provenance("T6", "")           # old callers unchanged
-    assert sr.provenance("T3", u_epoch_ns=180.0)["u_epoch_ns"] is None
 
 
 def test_provenance_old_arguments_give_the_old_output():
@@ -114,3 +113,11 @@ def test_provenance_refuses_measured_fields_without_u_epoch(kw):
 def test_provenance_measured_u_epoch_needs_its_label():
     with pytest.raises(ValueError):
         sr.provenance("T6", u_epoch_ns=180.0)
+
+
+@pytest.mark.parametrize("level", ["T3", "T4", None])
+@pytest.mark.parametrize("kw", [dict(u_epoch_ns=180.0), dict(k=3.0), dict(p=1.0),
+                                dict(a_level_provenance="measured")])
+def test_provenance_non_t6_refuses_measured_keywords(level, kw):
+    with pytest.raises(ValueError):
+        sr.provenance(level, **kw)

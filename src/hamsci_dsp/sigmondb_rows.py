@@ -122,9 +122,13 @@ def provenance(t_level: Optional[str], counter_epoch_id: str = "", *,
     ``k``, ``p`` and ``a_level_provenance`` replace the assumed values.
     ``a_level_provenance`` is then required; k, p or the label without
     ``u_epoch_ns`` raise ValueError rather than pass unnoticed.
-    Anything else gets the null block, so the row counts for hearing and
+    Anything else gets the null block (and passing any measured keyword
+    raises ValueError), so the row counts for hearing and
     physics but never for offsets."""
-    if (t_level or "").upper() == "T6":
+    is_t6 = (t_level or "").upper() == "T6"
+    if not is_t6 and any(v is not None for v in (u_epoch_ns, k, p, a_level_provenance)):
+        raise ValueError("a non-T6 row never carries a measured block")
+    if is_t6:
         block = dict(u_epoch_ns=U_EPOCH_NS, k=K, p=None, a_level="",
                      a_level_provenance="assumed", counter_epoch_id=counter_epoch_id or "",
                      origin=T6_ORIGIN)
