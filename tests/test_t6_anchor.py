@@ -1,4 +1,6 @@
 import json
+
+import pytest
 from datetime import datetime, timezone
 
 from hamsci_dsp.t6_anchor import read_t6_anchor, STALE_S
@@ -65,3 +67,18 @@ def test_bad_types_read_none(tmp_path):
     p = tmp_path / "list.json"
     p.write_text("[1]")
     assert read_t6_anchor(p, now_ns=NOW) is None
+
+
+def test_future_stamp_is_a_clock_fault(tmp_path):
+    p = _write(tmp_path)
+    assert read_t6_anchor(p, now_ns=(UPD_S - 4) * 10**9) is not None
+    assert read_t6_anchor(p, now_ns=(UPD_S - 6) * 10**9) is None
+
+
+@pytest.mark.parametrize("over", [
+    dict(u_epoch_ns=float("nan")), dict(u_epoch_ns=float("inf")), dict(u_epoch_ns=-1.0),
+    dict(k=float("nan")), dict(k=float("inf")), dict(p=float("nan")), dict(p=float("inf")),
+    dict(anchor_input_index=float("nan")), dict(anchor_input_index=float("inf")),
+    dict(anchor_input_index=-1.0)])
+def test_non_finite_or_negative_values_read_none(tmp_path, over):
+    assert read_t6_anchor(_write(tmp_path, **over), now_ns=NOW) is None

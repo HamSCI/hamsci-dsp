@@ -13,4 +13,8 @@ Modules:
             Epoch-aligned slot *boundaries* live in ka9q.SlotClock, not here.
 """
 
-__version__ = "0.3.0"
+try:
+    from importlib.metadata import PackageNotFoundError, version as _version
+    __version__ = _version("hamsci-dsp")
+except PackageNotFoundError:        # source tree without installed metadata
+    __version__ = "unknown"

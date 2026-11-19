@@ -7,8 +7,9 @@ indices to UTC nanoseconds from it and never reads the host clock for a
 timing field.  The host clock only judges the file's age.
 
 The reader returns None whenever it cannot vouch for the file: absent,
-unreadable, unparsable, older than STALE_S by ``updated_at``, or without an
-anchor index.  The caller then writes no T6 time.
+unreadable, unparsable, older than STALE_S by ``updated_at``, stamped more than
+FUTURE_TOL_S ahead (a clock fault), carrying a non-finite or negative
+value, or without an anchor index.  The caller then writes no T6 time.
 
 ``radiod_status`` holds the radiod's status name as configured, so a client
 can refuse an anchor that belongs to another radiod.  ``radiod_address`` is
@@ -17,6 +18,7 @@ for people to read; the reader ignores it.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +26,7 @@ from typing import Optional
 
 ANCHOR_PATH = Path("/run/hf-timestd/t6-anchor.json")
 STALE_S = 120
+FUTURE_TOL_S = 5      # a later stamp means a writer or reader clock fault
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,14 @@ def read_t6_anchor(path: Path = ANCHOR_PATH, *, now_ns: int) -> Optional[T6Ancho
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    if anchor.input_samprate <= 0 or now_ns - anchor.updated_at_ns > STALE_S * 10**9:
+    if anchor.input_samprate <= 0:
+        return None
+    age_ns = now_ns - anchor.updated_at_ns
+    if age_ns > STALE_S * 10**9 or age_ns < -FUTURE_TOL_S * 10**9:
+        return None
+    if not (math.isfinite(anchor.u_epoch_ns) and anchor.u_epoch_ns >= 0
+            and math.isfinite(anchor.k) and (anchor.p is None or math.isfinite(anchor.p))
+            and math.isfinite(anchor.anchor_input_index) and anchor.anchor_input_index >= 0
+            and math.isfinite(anchor.input_epoch_gps_s)):
         return None
     return anchor

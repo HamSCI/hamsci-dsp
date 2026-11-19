@@ -120,6 +120,8 @@ def provenance(t_level: Optional[str], counter_epoch_id: str = "", *,
     T6 gets the assumed block the solver counts, unless the caller passes a
     measured ``u_epoch_ns`` (from the T6 anchor file); then ``u_epoch_ns``,
     ``k``, ``p`` and ``a_level_provenance`` replace the assumed values.
+    ``a_level_provenance`` is then required; k, p or the label without
+    ``u_epoch_ns`` raise ValueError rather than pass unnoticed.
     Anything else gets the null block, so the row counts for hearing and
     physics but never for offsets."""
     if (t_level or "").upper() == "T6":
@@ -127,8 +129,12 @@ def provenance(t_level: Optional[str], counter_epoch_id: str = "", *,
                      a_level_provenance="assumed", counter_epoch_id=counter_epoch_id or "",
                      origin=T6_ORIGIN)
         if u_epoch_ns is not None:
+            if not a_level_provenance:
+                raise ValueError("u_epoch_ns given without a_level_provenance")
             block.update(u_epoch_ns=u_epoch_ns, k=K if k is None else k, p=p,
-                         a_level_provenance=a_level_provenance or "measured")
+                         a_level_provenance=a_level_provenance)
+        elif k is not None or p is not None or a_level_provenance is not None:
+            raise ValueError("k, p and a_level_provenance need u_epoch_ns")
         return block
     return dict(u_epoch_ns=None, k=None, p=None, a_level="", a_level_provenance="",
                 counter_epoch_id="", origin="")

@@ -103,4 +103,14 @@ def test_provenance_old_arguments_give_the_old_output():
     assert sr.provenance(None) == dict(
         u_epoch_ns=None, k=None, p=None, a_level="", a_level_provenance="",
         counter_epoch_id="", origin="")
-    assert sr.provenance("T6", k=3.0)["u_epoch_ns"] == 230.0       # no u_epoch_ns: assumed block
+
+
+@pytest.mark.parametrize("kw", [dict(k=3.0), dict(p=1.0), dict(a_level_provenance="measured")])
+def test_provenance_refuses_measured_fields_without_u_epoch(kw):
+    with pytest.raises(ValueError):
+        sr.provenance("T6", **kw)
+
+
+def test_provenance_measured_u_epoch_needs_its_label():
+    with pytest.raises(ValueError):
+        sr.provenance("T6", u_epoch_ns=180.0)
