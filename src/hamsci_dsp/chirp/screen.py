@@ -48,13 +48,33 @@ def half_band_db(sweeps, wf: Waveform, fs: float, tau_s: float) -> float:
     return float(abs(levels[0] - levels[1]))
 
 
-def null_levels(sweeps, wf: Waveform, fs: float, rates=NULL_RATES_HZ_PER_S) -> list:
-    """Peak-over-median dB of the matched profile at each null rate.
+def split_null_rates(wf: Waveform, rates=NULL_RATES_HZ_PER_S) -> tuple:
+    """Split ``rates`` into (used, skipped) for ``wf``.
 
-    Uses the same centre and period as ``wf``; only the rate changes.
+    A null rate within 10 % of itself of the waveform's own rate
+    (``|k - wf.rate| < 0.1 * |k|``) would read the arrival itself, so it
+    leaves the null set.  This function never raises.
     """
-    out = []
+    used, skipped = [], []
     for k in rates:
-        p = matched_profile(sweeps, replace(wf, rate_hz_per_s=float(k)), fs)
+        (skipped if abs(k - wf.rate_hz_per_s) < 0.1 * abs(k) else used).append(float(k))
+    return used, skipped
+
+
+def null_levels(sweeps, wf: Waveform, fs: float, rates=NULL_RATES_HZ_PER_S) -> list:
+    """Peak-over-median dB of the matched profile at each usable null rate.
+
+    The twelve rates come from the 13 MHz analysis (c13.NULLS).  Uses the
+    same centre and period as ``wf``; only the rate changes.  A rate within
+    10 % of the group's own rate (``|k - wf.rate| < 0.1 * |k|``) is skipped,
+    so the list then holds fewer than twelve levels.  ``split_null_rates``
+    names the skipped rates.  The matched filter leaks a fixed fraction of
+    the arrival into the other rates: the arrival stands about 37 dB over the
+    null maximum at high SNR (a 61 dB peak puts the null maximum near 23 dB).
+    """
+    used, _ = split_null_rates(wf, rates)
+    out = []
+    for k in used:
+        p = matched_profile(sweeps, replace(wf, rate_hz_per_s=k), fs)
         out.append(float(10 * np.log10(p.max() / np.median(p))))
     return out
