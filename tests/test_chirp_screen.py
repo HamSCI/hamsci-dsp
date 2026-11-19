@@ -102,3 +102,10 @@ def test_null_rate_near_the_group_rate_is_skipped():
 
 def test_no_null_rate_skipped_for_the_13mhz_group():
     assert split_null_rates(WF)[1] == []
+
+
+def test_separation_is_relative_to_the_group_rate_not_the_null_rate():
+    """Group at -66 kHz/s: -60 sits 6 kHz/s away.  6 < 0.1*66 skips it; the
+    other basis (6 < 0.1*60) would keep it."""
+    wf = Waveform(4_463_000, -66e3, 0.5)
+    assert -60e3 in split_null_rates(wf)[1]
