@@ -1,0 +1,85 @@
+"""The T6 anchor file: where a client reads the station's UTC time from.
+
+hf-timestd writes ``/run/hf-timestd/t6-anchor.json`` while T6 holds the
+station's timing.  The file ties one radiod input-sample index to a UTC
+instant, and it carries the error of that tie.  A client projects sample
+indices to UTC nanoseconds from it and never reads the host clock for a
+timing field.  The host clock only judges the file's age.
+
+The reader returns None whenever it cannot vouch for the file: absent,
+unreadable, unparsable, older than STALE_S by ``updated_at``, or without an
+anchor index.  The caller then writes no T6 time.
+
+``radiod_status`` holds the radiod's status name as configured, so a client
+can refuse an anchor that belongs to another radiod.  ``radiod_address`` is
+for people to read; the reader ignores it.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+ANCHOR_PATH = Path("/run/hf-timestd/t6-anchor.json")
+STALE_S = 120
+
+
+@dataclass(frozen=True)
+class T6Anchor:
+    radiod_status: str
+    anchor_input_index: float
+    anchor_utc_ns: int
+    input_samprate: int
+    input_epoch_gps_s: float
+    counter_epoch_id: str
+    u_epoch_ns: float
+    k: float
+    p: Optional[float]
+    a_level_provenance: str
+    updated_at_ns: int
+
+    def utc_ns_at(self, input_index: float) -> int:
+        """UTC nanoseconds at ``input_index``.  The index difference comes
+        first, so float64 keeps sub-nanosecond precision at today's sizes."""
+        delta = input_index - self.anchor_input_index
+        return self.anchor_utc_ns + round(delta * 1e9 / self.input_samprate)
+
+    def same_run(self, input_epoch_gps_s: float, tol_s: float = 0.5) -> bool:
+        """True when ``input_epoch_gps_s`` names the run this anchor belongs
+        to.  A radiod restart moves the epoch; never project across it."""
+        return abs(input_epoch_gps_s - self.input_epoch_gps_s) <= tol_s
+
+
+def _iso_to_ns(text: str) -> int:
+    t = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return int(t.timestamp()) * 1_000_000_000
+
+
+def read_t6_anchor(path: Path = ANCHOR_PATH, *, now_ns: int) -> Optional[T6Anchor]:
+    """The current anchor, or None when absent, unreadable, unparsable,
+    stale (older than STALE_S by ``updated_at``) or lacking an index."""
+    try:
+        doc = json.loads(Path(path).read_text())
+        if doc.get("anchor_input_index") is None:
+            return None
+        p = doc.get("p")
+        anchor = T6Anchor(
+            radiod_status=str(doc["radiod_status"]),
+            anchor_input_index=float(doc["anchor_input_index"]),
+            anchor_utc_ns=int(doc["anchor_utc_ns"]),
+            input_samprate=int(doc["input_samprate"]),
+            input_epoch_gps_s=float(doc["input_epoch_gps_s"]),
+            counter_epoch_id=str(doc["counter_epoch_id"]),
+            u_epoch_ns=float(doc["u_epoch_ns"]),
+            k=float(doc["k"]),
+            p=None if p is None else float(p),
+            a_level_provenance=str(doc["a_level_provenance"]),
+            updated_at_ns=_iso_to_ns(doc["updated_at"]),
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if anchor.input_samprate <= 0 or now_ns - anchor.updated_at_ns > STALE_S * 10**9:
+        return None
+    return anchor

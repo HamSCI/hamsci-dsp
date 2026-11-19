@@ -87,3 +87,20 @@ def test_an_arrival_names_the_frequency_its_delay_belongs_to():
     a = sr.arrival_row(time="2026-11-12T12:00:07Z", reporter_id="X", freq_hz=7_150_000.0)
     assert a["freq_hz"] == 7_150_000.0
     assert sr.arrival_row(time="2026-11-12T12:00:07Z", reporter_id="X")["freq_hz"] is None
+
+
+def test_provenance_takes_measured_values():
+    p = sr.provenance("T6", "pair-1", u_epoch_ns=180.0, k=2.0, a_level_provenance="measured")
+    assert (p["u_epoch_ns"], p["a_level_provenance"], p["origin"]) == (180.0, "measured", "t6_anchor")
+    assert sr.provenance("T6") == sr.provenance("T6", "")           # old callers unchanged
+    assert sr.provenance("T3", u_epoch_ns=180.0)["u_epoch_ns"] is None
+
+
+def test_provenance_old_arguments_give_the_old_output():
+    assert sr.provenance("T6", "pair-9") == dict(
+        u_epoch_ns=230.0, k=2.0, p=None, a_level="", a_level_provenance="assumed",
+        counter_epoch_id="pair-9", origin="t6_anchor")
+    assert sr.provenance(None) == dict(
+        u_epoch_ns=None, k=None, p=None, a_level="", a_level_provenance="",
+        counter_epoch_id="", origin="")
+    assert sr.provenance("T6", k=3.0)["u_epoch_ns"] == 230.0       # no u_epoch_ns: assumed block

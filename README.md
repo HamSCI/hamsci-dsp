@@ -27,6 +27,7 @@ hamsci-dsp = { path = "../hamsci-dsp", editable = true }
 | `hamsci_dsp.raytrace` | `RaytraceEngine` — lazy PyLAP/PHaRLAP wrapper (advisory; no-op when absent). It imports the pyLAP installed in the venv first and falls back to `/opt/pylap/modules` only when none is installed. When `/opt/pharlap_4.7.4/dat` exists it sets `PHARLAP_HOME` and `DIR_MODELS_REF_DAT` to the standard install; an operator's own values win. | `raytrace` extra → `pylap` (+ PHaRLAP) |
 | `hamsci_dsp.io` | the schema-driven SQLite writer and reader behind hf-timestd's `timestd.db`. A field whose schema says `allow_nan: true` stays nullable, since SQLite stores NaN as NULL; the writer relaxes such columns on existing tables too. | numpy |
 | `hamsci_dsp.sigmondb_rows` | the sigmondb chirp row (`arrival` and `capture` tables) that codar-sounder writes, one definition for every program that writes one. | stdlib |
+| `hamsci_dsp.t6_anchor` | reads the T6 anchor file hf-timestd writes (`/run/hf-timestd/t6-anchor.json`) and projects radiod input-sample indices to UTC nanoseconds, with the tie's measured error. | stdlib |
 | `hamsci_dsp.counter_map` | `CounterMap`: maps one channel's RTP counter to radiod's input-sample index, which every channel of one radiod run shares. | stdlib |
 
 `timing`, `constants`, `geometry`, `dsp`, and `propagation` are extracted

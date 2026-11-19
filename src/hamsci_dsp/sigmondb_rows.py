@@ -111,15 +111,25 @@ def utc_iso_ms(epoch_s: float) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
-def provenance(t_level: Optional[str], counter_epoch_id: str = "") -> dict:
+def provenance(t_level: Optional[str], counter_epoch_id: str = "", *,
+               u_epoch_ns: Optional[float] = None, k: Optional[float] = None,
+               p: Optional[float] = None,
+               a_level_provenance: Optional[str] = None) -> dict:
     """The provenance block for an arrival timed by ``t_level``.
 
-    T6 gets the assumed block the solver counts; anything else, the null
-    block, so the row counts for hearing and physics but never for offsets."""
+    T6 gets the assumed block the solver counts, unless the caller passes a
+    measured ``u_epoch_ns`` (from the T6 anchor file); then ``u_epoch_ns``,
+    ``k``, ``p`` and ``a_level_provenance`` replace the assumed values.
+    Anything else gets the null block, so the row counts for hearing and
+    physics but never for offsets."""
     if (t_level or "").upper() == "T6":
-        return dict(u_epoch_ns=U_EPOCH_NS, k=K, p=None, a_level="",
-                    a_level_provenance="assumed", counter_epoch_id=counter_epoch_id or "",
-                    origin=T6_ORIGIN)
+        block = dict(u_epoch_ns=U_EPOCH_NS, k=K, p=None, a_level="",
+                     a_level_provenance="assumed", counter_epoch_id=counter_epoch_id or "",
+                     origin=T6_ORIGIN)
+        if u_epoch_ns is not None:
+            block.update(u_epoch_ns=u_epoch_ns, k=K if k is None else k, p=p,
+                         a_level_provenance=a_level_provenance or "measured")
+        return block
     return dict(u_epoch_ns=None, k=None, p=None, a_level="", a_level_provenance="",
                 counter_epoch_id="", origin="")
 
