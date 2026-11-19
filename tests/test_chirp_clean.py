@@ -24,12 +24,40 @@ def test_four_arrivals_within_half_microsecond():
     for tau, _a in truth:
         assert _nearest_us(arrivals, tau, 1.0) < 0.5
 
-@pytest.mark.parametrize("rel_db", [-8.0, -12.0, -16.0])
-def test_arrival_on_a_rung_survives(rel_db):
+def _rung_recovery(rel_db, m, seeds=20):
+    """Seeds (of 1..seeds) where a component lands within 1 us of the rung arrival."""
     L = rung_spacing_s(WF)
-    truth = [(0.042906, 1.0), (0.042906 + L, 10 ** (rel_db / 20))]
-    comps, _ = clean(matched_profile(_mix(WF, FS, truth, m=100, seed=2), WF, FS), WF, FS)
-    assert any(abs(c.tau_s - (0.042906 + L)) < 1e-6 for c in comps)
+    hit = 0
+    for seed in range(1, seeds + 1):
+        truth = [(0.042906, 1.0), (0.042906 + L, 10 ** (rel_db / 20))]
+        comps, _ = clean(matched_profile(_mix(WF, FS, truth, m=m, seed=seed), WF, FS), WF, FS)
+        hit += any(abs(c.tau_s - (0.042906 + L)) < 1e-6 for c in comps)
+    return hit
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("m,rel_db", [(30, -8.0), (100, -12.0)])
+def test_arrival_on_a_rung_is_recovered_in_90_percent_of_seeds(m, rel_db):
+    """A rung-hidden arrival is recovered within 1 us in >= 90 % of 20 seeds.
+
+    Claims: at m=30 sweeps, down to -8 dB under the main peak; at m=100
+    sweeps, down to -12 dB.  Measured recovery over seeds 1..20 (noise 0.6,
+    arrival on the +1 rung of a 0 dB arrival):
+
+        rel level    m=30    m=100
+         -3 dB      19/20     -
+         -4 dB      18/20     -
+         -6 dB      18/20     -
+         -8 dB      18/20   20/20
+        -10 dB      14/20   18/20
+        -12 dB      10/20   18/20
+        -14 dB       9/20   14/20
+        -16 dB       9/20   12/20
+
+    Weaker levels recover in under 90 % of seeds and carry no claim.
+    """
+    assert _rung_recovery(rel_db, m) >= 18
+
 
 @pytest.mark.parametrize("wf,fs", [
     (Waveform(4_463_000, +25_733.913, 1.0, gate_period_s=1945.6e-6), 64_000),   # up-sweep

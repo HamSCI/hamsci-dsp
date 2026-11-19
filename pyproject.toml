@@ -48,3 +48,4 @@ hamsci_dsp = ["data/*.tsv", "schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: multi-seed statistical tests, about 10 s or more"]
