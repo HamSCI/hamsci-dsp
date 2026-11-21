@@ -115,8 +115,11 @@ This library has no operators; its "actors" are the components that import it.
 - `DSP-C-003` `[DOC]` ✅ The numeric core (`geometry`, `dsp`, `propagation`) SHALL
   depend only on `numpy>=1.24` and `geographiclib>=2.0` — light and universal.
 - `DSP-C-004` `[DOC]` ✅ Heavy scientific engines (`ionosphere`→`iri2020`,
-  `raytrace`→`pylap`/PHaRLAP, `geomag`→`apexpy`) SHALL be **optional extras**,
-  never required by the core import path.
+  `ionosphere.tomography`→`scipy`) SHALL be **optional extras**, never required
+  by the core import path.  `raytrace` uses a PyLAP/PHaRLAP the operator
+  installs (no extra: PyPI's `pylap` name belongs to an unrelated upload, and
+  PHaRLAP is licence-restricted).  A `geomag`→`apexpy` extra arrives with the
+  first module that uses apexpy (2026-11-21: none yet).
 - `DSP-C-005` `[CODE]` ✅ Python ≥3.10.
 - `DSP-C-006` `[DOC]` ✅ The `authority.json` **schema is owned upstream**
   (hf-timestd METROLOGY §4.5.2); this library tracks it as a consumer and SHALL
@@ -289,8 +292,9 @@ shape it *defines* for downstream use is the timing-provenance block
 ## 10. Dependencies & development sequence
 
 **Runtime deps:** `numpy>=1.24`, `geographiclib>=2.0` (numeric core);
-**extras** — `iono`→`iri2020>=1.7` (+gfortran), `raytrace`→`pylap` (+PHaRLAP
-out-of-band), `geomag`→`apexpy>=2.0`; `dev`→`pytest`. No runtime dep on any
+**extras** — `iono`→`iri2020>=1.7` (+gfortran), `tomography`→`scipy>=1.10`;
+`dev`→`pytest`, `scipy`.  Ray tracing: PyLAP + PHaRLAP installed by the
+operator, no extra. No runtime dep on any
 sigmond client (the dependency arrow points *into* this library, never out).
 
 **Development sequence (intended, recovered as requirement):**

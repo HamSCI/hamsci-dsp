@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,7 @@ version = "0.10.1"
 description = "Shared DSP / timing utilities for the HamSCI sigmond suite"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
 authors = [
     {name = "Michael Hauan", email = "mjh@hauan.org"},
 ]
@@ -44,10 +44,6 @@ iono = [
 # by the operator, and the PyPI name "pylap" belongs to an unrelated,
 # unattributed upload.  raytrace imports the PyLAP installed in the venv,
 # and does nothing when none is (see README).
-# Geomagnetic (apex / quasi-dipole) coordinates.
-geomag = [
-    "apexpy>=2.0",
-]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -20,7 +20,6 @@ extras:
 |-------|------|-----|
 | `iono` | `iri2020` (builds with gfortran) | the IRI ionosphere model in `hamsci_dsp.ionosphere` |
 | `tomography` | `scipy` | E/F-layer tomography in `hamsci_dsp.ionosphere.tomography` |
-| `geomag` | `apexpy` | apex and quasi-dipole geomagnetic coordinates |
 
 ```bash
 pip install 'hamsci-dsp[iono,tomography]'
@@ -48,7 +47,7 @@ print(latlon_to_grid(*rx))                   # FN42hn
 | Module | Provides | Needs |
 |--------|----------|-------|
 | `hamsci_dsp.constants` | `C_M_S`, `K_TEC = 40.3`, `R_EARTH_KM`, `TECU` | stdlib |
-| `hamsci_dsp.geometry` | great-circle distance, bearing, midpoint and destination (geographiclib); reflection geometry (elevation, hops, height from path); Maidenhead grid to and from latitude and longitude | numpy, geographiclib |
+| `hamsci_dsp.geometry` | great-circle distance, bearing, midpoint and destination (geographiclib); reflection geometry (elevation, hops, height from path); Maidenhead grid to and from latitude and longitude | geographiclib |
 | `hamsci_dsp.dsp` | peak SNR (Rayleigh and signed), robust noise floor, `CoherentStack` for slow-time range-Doppler, carrier to Doppler, FFT correlation | numpy |
 | `hamsci_dsp.propagation` | path observables: `carrier` (phase to dTEC and its rate), `oblique` (virtual height, equivalent vertical frequency, MUF, obliquity), `scintillation` (S4 and σφ after ITU-R P.531) | numpy |
 | `hamsci_dsp.chirp` | chirp-sounder waveform, screening and cleaning, shared by chirp-recorder and its tools | numpy |
@@ -96,7 +95,7 @@ uv run pytest
 
 A version tag (`vX.Y.Z`) publishes to PyPI through GitHub Actions, after the
 tests pass against the built wheel. Notes for the suite's own programs, which
-develop against a sibling checkout, sit in [docs/CONSUMERS.md](docs/CONSUMERS.md).
+develop against a sibling checkout, sit in [docs/CONSUMERS.md](https://github.com/HamSCI/hamsci-dsp/blob/main/docs/CONSUMERS.md).
 
 ## Licence and authors
 
