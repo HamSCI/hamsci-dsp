@@ -1,67 +1,104 @@
 # hamsci-dsp
 
-Shared DSP / timing utilities for the [HamSCI](https://hamsci.org/) **sigmond**
-SDR suite. This is the canonical home for code that several sigmond clients
-otherwise carry as byte-identical copies.
+Signal-processing, geometry and timing code for HF radio science, shared by
+the programs of the [HamSCI](https://hamsci.org/) **sigmond** station suite.
+Each function here once lived as a copy inside several of those programs; this
+library keeps one tested version of each.
 
-It is an **importable library only** — no CLI, no systemd unit, no client
-contract surface. Like `callhash` and `ka9q-python`, consumers pin it editable
-from a sibling checkout so a `git pull` propagates with no reinstall:
+It provides a library only: no command line, no service, no daemon.
 
-```toml
-# in a consumer's pyproject.toml
-[tool.uv.sources]
-hamsci-dsp = { path = "../hamsci-dsp", editable = true }
-```
-
-## Modules
-
-| Module | What it provides | Deps |
-|--------|------------------|------|
-| `hamsci_dsp.timing` | `AuthorityReader` / `AuthoritySnapshot` read hf-timestd's `authority.json`. `acquire_anchor_utc` pins the one RTP→UTC anchor every recorder shares (pass `anchor_hint_utc` when re-mapping a fixed anchor). `AnchorUTC.timing_authority_applied` and `applied_state_for_anchors` build the contract §3 report; `write_applied_state` / `read_applied_state` carry it from the daemon to `inventory --json`. | stdlib |
-| `hamsci_dsp.constants` | `C_M_S`, `K_TEC=40.3`, `R_EARTH_KM`, `TECU`. | stdlib |
-| `hamsci_dsp.geometry` | great-circle distance / bearing / midpoint / destination (geographiclib), reflection geometry (elevation, hop path), Maidenhead grid ↔ lat/lon. | numpy, geographiclib |
-| `hamsci_dsp.dsp` | canonical peak SNR (Rayleigh/​signed), robust noise floor, `CoherentStack` (slow-time range-Doppler), carrier→Doppler, FFT correlation. | numpy |
-| `hamsci_dsp.propagation` | **path observables**: `carrier` (phase→dTEC, dTEC/dt), `oblique` (virtual height, equivalent vertical freq, MUF, obliquity), `scintillation` (S4, σφ — ITU-R P.531). | numpy |
-| `hamsci_dsp.ionosphere` | solar position/zenith (dep-free) + `ionosphere_state` (IRI when available, parametric fallback). | numpy; `iono` extra → `iri2020` |
-| `hamsci_dsp.raytrace` | `RaytraceEngine` — lazy PyLAP/PHaRLAP wrapper (advisory; no-op when absent). It imports the pyLAP installed in the venv first and falls back to `/opt/pylap/modules` only when none is installed. When `/opt/pharlap_4.7.4/dat` exists it sets `PHARLAP_HOME` and `DIR_MODELS_REF_DAT` to the standard install; an operator's own values win. | `raytrace` extra → `pylap` (+ PHaRLAP) |
-| `hamsci_dsp.io` | the schema-driven SQLite writer and reader behind hf-timestd's `timestd.db`. A field whose schema says `allow_nan: true` stays nullable, since SQLite stores NaN as NULL; the writer relaxes such columns on existing tables too. | numpy |
-| `hamsci_dsp.sigmondb_rows` | the sigmondb chirp row (`arrival` and `capture` tables) that codar-sounder writes, one definition for every program that writes one. | stdlib |
-| `hamsci_dsp.t6_anchor` | reads the T6 anchor file hf-timestd writes (`/run/hf-timestd/t6-anchor.json`) and projects radiod input-sample indices to UTC nanoseconds, with the tie's measured error. | stdlib |
-| `hamsci_dsp.counter_map` | `CounterMap`: maps one channel's RTP counter to radiod's input-sample index, which every channel of one radiod run shares. | stdlib |
-
-`timing`, `constants`, `geometry`, `dsp`, and `propagation` are extracted
-math-identical from the clients (the `authority.json` schema is owned by
-`hf-timestd/docs/METROLOGY.md §4.5.2`; the carrier-dTEC and oblique-inversion
-physics from hf-timestd `carrier_tec.py`/`tec_geometry.py` and codar
-`invert.py`/`scintillation.py`). `ionosphere`/`raytrace` carry optional heavy
-deps and are gated behind extras.
-
-### Extras
+## Install
 
 ```bash
-uv sync --extra dev                  # tests
-uv pip install -e '.[iono]'          # IRI ionosphere model (needs gfortran)
-uv pip install -e '.[raytrace]'      # PyLAP/PHaRLAP ray tracing (PHaRLAP staged separately)
-uv pip install -e '.[geomag]'        # apexpy geomagnetic coordinates
+pip install hamsci-dsp
 ```
 
-### Consumers / de-duplication status
+The core needs only numpy and geographiclib. Heavier engines wait behind
+extras:
 
-superdarn-sounder consumes `timing`, `geometry`, and `propagation`. The existing
-clients (hf-timestd, codar-sounder, hf-tec, wspr-recorder) still carry local
-copies of the extracted code (great-circle ×17 in hf-timestd, codar `invert`/
-`scintillation`, hf-tec `detect`/`coherent`); they are migrated onto this library
-**opportunistically** as each module is next touched.
-
-## Development
+| Extra | Adds | For |
+|-------|------|-----|
+| `iono` | `iri2020` (builds with gfortran) | the IRI ionosphere model in `hamsci_dsp.ionosphere` |
+| `tomography` | `scipy` | E/F-layer tomography in `hamsci_dsp.ionosphere.tomography` |
+| `geomag` | `apexpy` | apex and quasi-dipole geomagnetic coordinates |
 
 ```bash
+pip install 'hamsci-dsp[iono,tomography]'
+```
+
+Ray tracing has no extra. `hamsci_dsp.raytrace` uses HamSCI's PyLAP and the
+PHaRLAP ray tracer when you have installed them yourself (PHaRLAP carries its
+own licence and download), and does nothing otherwise.
+
+## A first example
+
+```python
+from hamsci_dsp.geometry import grid_to_latlon, great_circle_km, latlon_to_grid
+
+tx = grid_to_latlon("EN50")        # (40.5, -89.0), the centre of the square
+rx = grid_to_latlon("FN42hn")      # (42.5625, -71.375)
+print(round(great_circle_km(*tx, *rx), 1))   # 1485.8
+print(latlon_to_grid(*rx))                   # FN42hn
+```
+
+## What it holds
+
+**Geometry, signals and propagation**
+
+| Module | Provides | Needs |
+|--------|----------|-------|
+| `hamsci_dsp.constants` | `C_M_S`, `K_TEC = 40.3`, `R_EARTH_KM`, `TECU` | stdlib |
+| `hamsci_dsp.geometry` | great-circle distance, bearing, midpoint and destination (geographiclib); reflection geometry (elevation, hops, height from path); Maidenhead grid to and from latitude and longitude | numpy, geographiclib |
+| `hamsci_dsp.dsp` | peak SNR (Rayleigh and signed), robust noise floor, `CoherentStack` for slow-time range-Doppler, carrier to Doppler, FFT correlation | numpy |
+| `hamsci_dsp.propagation` | path observables: `carrier` (phase to dTEC and its rate), `oblique` (virtual height, equivalent vertical frequency, MUF, obliquity), `scintillation` (S4 and σφ after ITU-R P.531) | numpy |
+| `hamsci_dsp.chirp` | chirp-sounder waveform, screening and cleaning, shared by chirp-recorder and its tools | numpy |
+| `hamsci_dsp.stability` | Allan deviation and related stability measures | numpy |
+
+**The ionosphere**
+
+| Module | Provides | Needs |
+|--------|----------|-------|
+| `hamsci_dsp.ionosphere` | solar position and zenith angle (no dependencies); `ionosphere_state`, which uses IRI when installed and a parametric model otherwise | numpy; `iono` for IRI |
+| `hamsci_dsp.ionosphere.ionex` | a reader for IGS Global Ionosphere Map (IONEX) files | numpy |
+| `hamsci_dsp.ionosphere.space_weather` | near-real-time solar and geomagnetic indices; the caller supplies the download | stdlib |
+| `hamsci_dsp.ionosphere.data_service` | WAM-IPE and GIRO ionosonde data, with a bundled GIRO station table | numpy; `requests`, `xarray` if present |
+| `hamsci_dsp.ionosphere.tomography` | E- and F-layer TEC separated from many HF ray paths | `tomography` |
+| `hamsci_dsp.raytrace` | `RaytraceEngine`, a wrapper for PyLAP and PHaRLAP that does nothing when they are absent | PyLAP, PHaRLAP (yours) |
+
+**Timing and the sigmond suite's shared formats**
+
+| Module | Provides | Needs |
+|--------|----------|-------|
+| `hamsci_dsp.timing` | `AuthorityReader` and `AuthoritySnapshot` for hf-timestd's `authority.json`; `acquire_anchor_utc`, the one RTP-to-UTC anchor every recorder shares; the timing-authority report clients publish | stdlib |
+| `hamsci_dsp.timing_map` | `TimeMap`, the runtime form of the suite's measurement model (schema v2) | stdlib |
+| `hamsci_dsp.counter_map` | `CounterMap`, which maps one channel's RTP counter to the radio's input-sample index | stdlib |
+| `hamsci_dsp.t6_anchor` | reads hf-timestd's T6 anchor file and projects input-sample indices to UTC nanoseconds, with the tie's measured error | stdlib |
+| `hamsci_dsp.stations` | a fixed catalogue of HF time-signal stations | stdlib |
+| `hamsci_dsp.io` | the schema-driven SQLite writer and reader behind hf-timestd's data store | numpy |
+| `hamsci_dsp.sigmondb_rows` | the sigmondb chirp row (`arrival` and `capture`) that codar-sounder writes | stdlib |
+| `hamsci_dsp.data_product_registry` | the suite's data-product schemas (L1 to L3), bundled with the package | stdlib |
+
+## Versions
+
+Versions follow `MAJOR.MINOR.PATCH`. While the major number stays 0, a minor
+release may change an interface; each sigmond release pins the exact version it
+tested. The [commit history](https://github.com/HamSCI/hamsci-dsp/commits/main)
+lists every change.
+
+## Developing
+
+```bash
+git clone https://github.com/HamSCI/hamsci-dsp
+cd hamsci-dsp
 uv sync --extra dev
 uv run pytest
 ```
 
-## Authors
+A version tag (`vX.Y.Z`) publishes to PyPI through GitHub Actions, after the
+tests pass against the built wheel. Notes for the suite's own programs, which
+develop against a sibling checkout, sit in [docs/CONSUMERS.md](docs/CONSUMERS.md).
 
-- Michael Hauan (AC0G) — https://github.com/HamSCI/hamsci-dsp
-- Part of [HamSCI](https://hamsci.org/).
+## Licence and authors
+
+MIT. Michael Hauan (AC0G), for [HamSCI](https://hamsci.org/).
+Source: https://github.com/HamSCI/hamsci-dsp

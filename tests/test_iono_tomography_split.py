@@ -13,6 +13,11 @@ the split; conf_split = variance_reduction_e folds that into confidence.
 
 import unittest
 
+try:
+    import scipy  # noqa: F401
+except ImportError:  # tomography needs the [tomography] extra
+    raise unittest.SkipTest("scipy not installed: pip install hamsci-dsp[tomography]")
+
 from hamsci_dsp.ionosphere.tomography import (
     IonoTomography,
     RayPath,
