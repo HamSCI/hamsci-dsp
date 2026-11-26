@@ -58,7 +58,7 @@ def test_the_matrix_predicts_nothing_for_a_retired_station():
 
     from hamsci_dsp.propagation.arrival_matrix import ArrivalPatternMatrix
 
-    apm = ArrivalPatternMatrix(receiver_lat=38.9187497, receiver_lon=-92.1277207)
+    apm = ArrivalPatternMatrix(receiver_lat=38.9375, receiver_lon=-92.125)
     matrix = apm.get_expected_arrivals(
         datetime(2026, 8, 31, 17, 19, tzinfo=timezone.utc))
 
@@ -70,7 +70,7 @@ def test_the_matrix_predicts_nothing_for_a_retired_station():
 def test_no_distance_is_computed_to_a_retired_station():
     from hamsci_dsp.propagation.arrival_matrix import ArrivalPatternMatrix
 
-    apm = ArrivalPatternMatrix(receiver_lat=38.9187497, receiver_lon=-92.1277207)
+    apm = ArrivalPatternMatrix(receiver_lat=38.9375, receiver_lon=-92.125)
     leaked = _inactive_names() & set(apm.great_circle_distances)
     assert not leaked, (
         f"great_circle_distances still carries {sorted(leaked)}")

@@ -86,8 +86,8 @@ class TestTheMatrixUsesThem:
     def test_distances_are_keyed_by_station_and_frequency(self):
         from hamsci_dsp.propagation.arrival_matrix import ArrivalPatternMatrix
 
-        apm = ArrivalPatternMatrix(receiver_lat=38.9187497,
-                                   receiver_lon=-92.1277207)
+        apm = ArrivalPatternMatrix(receiver_lat=38.9375,
+                                   receiver_lon=-92.125)
         d = {f: apm.distance_km("WWVH", f) for f in NIST_WWVH}
         assert len(set(d.values())) == len(NIST_WWVH), (
             "every WWVH frequency got the same distance — the matrix is still "
@@ -96,8 +96,8 @@ class TestTheMatrixUsesThem:
     def test_a_site_only_station_gives_one_distance_across_its_band(self):
         from hamsci_dsp.propagation.arrival_matrix import ArrivalPatternMatrix
 
-        apm = ArrivalPatternMatrix(receiver_lat=38.9187497,
-                                   receiver_lon=-92.1277207)
+        apm = ArrivalPatternMatrix(receiver_lat=38.9375,
+                                   receiver_lon=-92.125)
         d = {f: apm.distance_km("WWV", f)
              for f in BUILTIN_CATALOG.get("WWV").frequencies_mhz}
         assert len(set(d.values())) == 1

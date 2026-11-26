@@ -232,7 +232,7 @@ class TestCalculateGeometryForStation:
     @pytest.fixture
     def receiver(self):
         # AC0G location used in the module's __main__ example
-        return (38.918461, -92.127974)
+        return (38.9375, -92.125)
 
     def test_unknown_station_raises(self, receiver):
         with pytest.raises(ValueError, match="Unknown station"):
