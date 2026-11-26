@@ -109,7 +109,7 @@ from typing import Dict, List, Optional, Tuple, NamedTuple
 from dataclasses import dataclass, field
 from enum import Enum
 
-from hamsci_dsp.geometry import great_circle_km, latlon_to_grid
+from hamsci_dsp.geometry import great_circle_km, km_for_log, latlon_to_grid
 from hamsci_dsp.stations import BUILTIN_CATALOG as _CATALOG
 
 from hamsci_dsp.geometry import hop_geometry
@@ -561,7 +561,7 @@ class ArrivalPatternMatrix:
         logger.info("ArrivalPatternMatrix initialized for receiver at grid "
                     f"{latlon_to_grid(receiver_lat, receiver_lon, 6)}")
         for station, dist in self.great_circle_distances.items():
-            logger.info(f"  {station}: {dist:.0f} km great circle")
+            logger.info(f"  {station}: {km_for_log(dist)} km great circle")
     
     def distance_km(self, station: str, frequency_mhz: float) -> float:
         """Great-circle km to the antenna radiating this frequency.

@@ -225,6 +225,15 @@ def grid_to_latlon(grid: str) -> Tuple[float, float]:
     return lat, lon
 
 
+def km_for_log(distance_km: float) -> int:
+    """A transmitter distance rounded to the nearest 10 km, for a log line.
+
+    Distances to WWV, WWVH and BPM to 1 km would place the receiver to a km
+    or two, finer than the 6-character grid.  Logs only; calculations keep
+    the exact distance."""
+    return int(round(float(distance_km) / 10.0)) * 10
+
+
 def latlon_to_grid(lat: float, lon: float, precision: int = 6) -> str:
     """(lat, lon) -> Maidenhead locator (precision 4 or 6)."""
     if precision not in (4, 6):

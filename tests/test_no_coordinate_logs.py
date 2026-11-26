@@ -53,3 +53,49 @@ def test_create_solver_from_grid_logs_the_grid(caplog, precise):
     with caplog.at_level(logging.DEBUG):
         create_solver_from_grid(GRID, **kw)
     _assert_grid_only(caplog.text)
+
+
+# ── Transmitter distances: logged to the nearest 10 km ──────────────────
+# Three distances to 1 km from WWV, WWVH and BPM place the receiver to a
+# km or two, finer than the grid.  The log rounds them; the objects keep
+# the exact distances for every calculation.
+
+import re  # noqa: E402
+
+# A distance names its station; other km values (the F-layer height) do not.
+_KM = re.compile(r"\b(?:WWVB?|WWVH|CHU|BPM)\b\D{0,20}?(\d+(?:\.\d+)?)\s*km")
+
+
+def _assert_distances_rounded(text, exact):
+    logged = _KM.findall(text)
+    assert len(logged) >= 3, text
+    for v in logged:
+        assert re.fullmatch(r"\d*0", v), (v, text)
+    for d in exact:
+        for form in (f"{d:.0f} km", f"{d:.1f} km"):
+            if not re.fullmatch(r"\d*0 km", form):
+                assert form not in text, form
+    assert any(round(d) % 10 for d in exact)        # not rounded inside
+
+
+def test_arrival_matrix_logs_distances_to_ten_km(caplog):
+    from hamsci_dsp.propagation.arrival_matrix import ArrivalPatternMatrix
+    with caplog.at_level(logging.DEBUG):
+        apm = ArrivalPatternMatrix(receiver_lat=LAT, receiver_lon=LON,
+                                   sample_rate=24000, enable_iri=False)
+    _assert_distances_rounded(caplog.text, apm.great_circle_distances.values())
+
+
+def test_transmission_time_solver_logs_distances_to_ten_km(caplog):
+    from hamsci_dsp.propagation.transmission_time import TransmissionTimeSolver
+    with caplog.at_level(logging.DEBUG):
+        s = TransmissionTimeSolver(receiver_lat=LAT, receiver_lon=LON,
+                                   enable_dynamic_ionosphere=False)
+    _assert_distances_rounded(caplog.text, s.station_distances.values())
+
+
+def test_km_for_log_rounds_to_ten():
+    from hamsci_dsp.geometry import km_for_log
+    assert km_for_log(2134.6) == 2130
+    assert km_for_log(2135.2) == 2140
+    assert isinstance(km_for_log(11510.4), int)

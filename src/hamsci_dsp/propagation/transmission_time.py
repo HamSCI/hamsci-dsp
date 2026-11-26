@@ -234,7 +234,7 @@ from enum import Enum
 
 import numpy as np
 
-from hamsci_dsp.geometry import great_circle_km, latlon_to_grid
+from hamsci_dsp.geometry import great_circle_km, km_for_log, latlon_to_grid
 
 # Import the dynamic ionospheric model (Issue 1.2 fix) and delay calculator (Issue 1.3 fix)
 from hamsci_dsp.ionosphere.model import (
@@ -486,7 +486,7 @@ class TransmissionTimeSolver:
                 loc['lat'], loc['lon']
             )
             self.station_distances[station] = dist
-            logger.info(f"Distance to {station}: {dist:.1f} km")
+            logger.info(f"Distance to {station}: {km_for_log(dist)} km")
     
     def _great_circle_distance(
         self, lat1: float, lon1: float, lat2: float, lon2: float
