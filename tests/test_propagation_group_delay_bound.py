@@ -56,9 +56,9 @@ def group_path_ceiling_ms(ground_distance_km, n_hops, height_km=MAX_VIRTUAL_HEIG
 
 @pytest.fixture
 def model():
-    # AC0G / B4, Columbia MO — the station the corruption was measured on.
+    # EM38ww grid centre (mid-Missouri), where the corruption was first measured.
     return HFPropagationModel(
-        receiver_lat=38.9187497, receiver_lon=-92.1277207, enable_realtime=False,
+        receiver_lat=38.9375, receiver_lon=-92.125, enable_realtime=False,
     )
 
 
