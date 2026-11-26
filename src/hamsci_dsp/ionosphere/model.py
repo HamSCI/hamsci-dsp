@@ -538,7 +538,9 @@ class IonosphericModel:
         try:
             vtec = parser.interpolate(lat, lon, timestamp)
             if vtec is not None:
-                logger.debug(f"IONEX VTEC: {vtec:.2f} TECU at ({lat:.2f}°, {lon:.2f}°)")
+                # 0.1°, as the IRI line below: a path midpoint at 0.01° would
+                # place the receiver to a few km.
+                logger.debug(f"IONEX VTEC: {vtec:.2f} TECU at ({lat:.1f}°, {lon:.1f}°)")
                 return vtec, ionex_file.name
             else:
                 logger.debug(f"IONEX interpolation returned None")

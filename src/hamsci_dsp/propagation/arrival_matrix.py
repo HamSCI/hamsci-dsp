@@ -109,7 +109,7 @@ from typing import Dict, List, Optional, Tuple, NamedTuple
 from dataclasses import dataclass, field
 from enum import Enum
 
-from hamsci_dsp.geometry import great_circle_km
+from hamsci_dsp.geometry import great_circle_km, latlon_to_grid
 from hamsci_dsp.stations import BUILTIN_CATALOG as _CATALOG
 
 from hamsci_dsp.geometry import hop_geometry
@@ -557,7 +557,9 @@ class ArrivalPatternMatrix:
         # Initialize broadcast window states for all station/frequency pairs
         self._init_broadcast_windows()
         
-        logger.info(f"ArrivalPatternMatrix initialized for receiver at ({receiver_lat:.4f}, {receiver_lon:.4f})")
+        # The grid, never the coordinates (no precise position in a log).
+        logger.info("ArrivalPatternMatrix initialized for receiver at grid "
+                    f"{latlon_to_grid(receiver_lat, receiver_lon, 6)}")
         for station, dist in self.great_circle_distances.items():
             logger.info(f"  {station}: {dist:.0f} km great circle")
     
@@ -1496,7 +1498,7 @@ class ArrivalPatternMatrix:
         matrix = self.get_expected_arrivals(utc_time)
         
         logger.info(f"Arrival Pattern Matrix @ {matrix.timestamp.strftime('%Y-%m-%d %H:%M:%S')} UTC")
-        logger.info(f"  Receiver: ({matrix.receiver_lat:.4f}, {matrix.receiver_lon:.4f})")
+        logger.info(f"  Receiver: grid {latlon_to_grid(matrix.receiver_lat, matrix.receiver_lon, 6)}")
         logger.info(f"  Model: {matrix.ionospheric_model_tier} | Source: {matrix.data_source} | Confidence: {matrix.model_confidence:.2f}")
         
         for station in ['WWV', 'WWVH', 'BPM']:

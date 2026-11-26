@@ -86,7 +86,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from hamsci_dsp.geometry import great_circle_km
+from hamsci_dsp.geometry import great_circle_km, latlon_to_grid
 
 from hamsci_dsp.geometry import hop_geometry, max_single_hop_distance_km
 
@@ -317,7 +317,10 @@ class HFPropagationModel:
         self._ceiling_clamps: int = 0
         self._ceiling_warned: Dict[Tuple[str, float], float] = {}
         
-        logger.info(f"HFPropagationModel initialized at ({receiver_lat:.4f}, {receiver_lon:.4f})")
+        # The grid, never the coordinates: a station's precise position
+        # stays out of the journal.
+        logger.info("HFPropagationModel initialized at grid "
+                    f"{latlon_to_grid(receiver_lat, receiver_lon, 6)}")
     
     def _get_iono_service(self):
         """Lazy-initialize the IonoDataService."""

@@ -234,7 +234,7 @@ from enum import Enum
 
 import numpy as np
 
-from hamsci_dsp.geometry import great_circle_km
+from hamsci_dsp.geometry import great_circle_km, latlon_to_grid
 
 # Import the dynamic ionospheric model (Issue 1.2 fix) and delay calculator (Issue 1.3 fix)
 from hamsci_dsp.ionosphere.model import (
@@ -1636,11 +1636,13 @@ def create_solver_from_grid(
     if precise_lat is not None and precise_lon is not None:
         # Use precise coordinates for better timing accuracy
         lat, lon = precise_lat, precise_lon
-        logger.info(f"Using precise coordinates: {lat:.6f}°N, {lon:.6f}°W")
+        # Name the grid, never the coordinates (no precise position in a log).
+        logger.info("Using precise coordinates (grid "
+                    f"{latlon_to_grid(lat, lon, 6)}; position not logged)")
     else:
         # Fall back to grid square center
         lat, lon = grid_to_latlon(grid_square)
-        logger.info(f"Using grid square {grid_square} center: {lat:.4f}°N, {lon:.4f}°W")
+        logger.info(f"Using grid square {grid_square} center")
     
     return TransmissionTimeSolver(lat, lon, sample_rate)
 
