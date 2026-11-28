@@ -291,3 +291,22 @@ def test_dense_fine_dwell_is_fast_and_empty():
     elapsed = time.perf_counter() - t0
     assert streaks == []
     assert elapsed < 5.0
+
+
+def test_a_zero_refined_rate_is_dropped_not_divided_by():
+    """A carrier whose low edge never moves, beside a slow down-drifting line,
+    gives a candidate whose refined rate is exactly 0 Hz/s: the least-squares
+    fit runs on the carrier's fixed leading (low) edge.  SIGMA's full fine
+    waterfall raised ZeroDivisionError here; the candidate must go instead."""
+    rng = np.random.default_rng(0)
+    dashes = []
+    for i in range(300):
+        t = i * 0.15
+        hi = 1.0e6 + 150.0 + (150.0 if rng.random() < 0.5 else 0.0)
+        dashes.append(Dash(t, 1.0e6, hi, 20.0))
+        f = round((1.0e6 + 3000.0 - 300.0 * (t % 10.0)) / 150.0) * 150.0
+        dashes.append(Dash(t, f, f + 150.0, 15.0))
+    out = find_streaks(dashes, view_lo_hz=0.99e6, view_hi_hz=1.01e6, bin_hz=150.0,
+                       frame_s=0.15, rate_max_hz_s=2.0e5)
+    assert all(abs(s.rate_hz_per_s) >= 200.0 for s in out)
+    assert any(abs(s.rate_hz_per_s + 300.0) < 10.0 for s in out)

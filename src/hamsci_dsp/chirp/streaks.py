@@ -156,6 +156,7 @@ class _Search:
         self.view = (view_lo_hz, view_hi_hz)
         self.bin_hz, self.frame_s = bin_hz, frame_s
         self.min_dashes = min_dashes
+        self.rate_min = rate_min
         self.frames = np.unique(self.t)
         self.min_sweep = self._min_sweep(max(2, min_dashes // 2))
         self.active = np.ones(self.t.size, bool)
@@ -311,6 +312,11 @@ class _Search:
         return [p for p in np.split(g, cuts)
                 if p.size >= self.min_sweep and np.unique(self.t[p]).size >= self.min_sweep]
 
+    def too_slow(self, r):
+        """A refined rate below the search's minimum (exactly 0 when the fit
+        runs on a carrier's fixed edge): the candidate goes."""
+        return r == 0 or abs(r) < self.rate_min
+
     def ls_rate(self, groups, r):
         """Least-squares slope with one intercept per sweep."""
         num = den = 0.0
@@ -341,7 +347,7 @@ class _Search:
             if not groups:
                 return r, []
             r_new = self.ls_rate([self.on_line(g, r) for g in groups], r)
-            if (r_new > 0) != (r > 0):
+            if (r_new > 0) != (r > 0) or self.too_slow(r_new):
                 return r, []
             r = r_new
         # A sweep keeps only the dashes on its line: with a wide intercept
@@ -548,6 +554,8 @@ def _streaks_at(st: _Search, r0: float) -> list[Streak]:
             if idx.size < st.min_dashes:
                 continue
             rf = st.ls_rate([s.idx for s in fam], r)
+            if st.too_slow(rf):
+                continue
             if (rf > 0) != (r > 0):
                 rf = r
             lead, trail = st.lead(rf), st.trail(rf)
