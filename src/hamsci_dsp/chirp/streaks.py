@@ -92,14 +92,13 @@ PAIR_FRAMES = 3             # pair each dash with the next three frames
 PEAK_SIGMA = 5.0            # a rate peak must stand bg + 5 sqrt(bg) + 5 votes high
 PEAK_WINDOW_BINS = 100      # neighbourhood for that background, each side
 MAX_GAP_FRAMES = 3.5        # a sweep never spans a gap longer than this
-CHANCE_CHAINS = 0.1         # random dash chains a sweep's length may admit
+CHANCE_CHAINS = 0.1         # random dash chains a sweep's length may admit, all rates together
 SPAN_AGREE = 0.20           # sweeps of one source share their band within 20 %
 LEVEL_GAP_DB = 3.0          # families differing this much in level stay apart
 LEVEL_MIN_SWEEPS = 3
 PERIOD_TOL = 0.03           # a start is explained within 3 % of the period
-PERIOD_MAX_S = 120.0        # trial periods up to this, or half the dwell if longer
 PERIOD_NEIGHBOURS = 50      # trial periods from each start's next 50 starts
-MAX_ROUNDS = 50
+MAX_PEAK_TRIES = 32         # rate peaks tried per call, found or not
 
 
 @dataclass(frozen=True)
@@ -167,15 +166,16 @@ class _Search:
 
         A random dash lands within two bins of a line in one of the next
         three frames with chance p; N dashes make about N p^(m-1) random
-        chains of m.  A sweep needs the smallest m >= ``floor`` for which
-        fewer than CHANCE_CHAINS such chains are expected.
+        chains of m at each rate tried.  A sweep needs the smallest
+        m >= ``floor`` for which fewer than CHANCE_CHAINS such chains are
+        expected over all MAX_PEAK_TRIES rates.
         """
         n = self.t.size
         n_frames = max(1.0, np.ptp(self.t) / self.frame_s + 1.0)
         width = max(self.view[1] - self.view[0], self.bin_hz)
         p = min(PAIR_FRAMES * (n / n_frames) * 4.0 * self.bin_hz / width, 0.9)
         m = floor
-        while n * p ** (m - 1) > CHANCE_CHAINS and m < 50:
+        while n * p ** (m - 1) > CHANCE_CHAINS / MAX_PEAK_TRIES and m < 50:
             m += 1
         return m
 
@@ -188,25 +188,32 @@ class _Search:
         """
         times, first = np.unique(self.t, return_index=True)
         bounds = np.append(first, self.t.size)
-        pa, pb = [], []
+        mid = self.lo + self.hi
+        pa, pb, ps = [], [], []
+        # Pairs are kept only when their slope is a rate we look for: a
+        # dense frame pairs quadratically, and most pairs are not.
         for i in range(times.size):
             a = np.arange(bounds[i], bounds[i + 1])
             for j in range(i + 1, min(i + 1 + PAIR_FRAMES, times.size)):
+                dt = times[j] - times[i]
                 b = np.arange(bounds[j], bounds[j + 1])
-                pa.append(np.repeat(a, b.size))
-                pb.append(np.tile(b, a.size))
+                aa, bb = np.repeat(a, b.size), np.tile(b, a.size)
+                up = mid[bb] > mid[aa]
+                sl = np.where(up, self.hi[bb] - self.hi[aa], self.lo[bb] - self.lo[aa]) / dt
+                ok = (np.abs(sl) >= rate_min) & (np.abs(sl) <= rate_max) & ((sl > 0) == up)
+                pa.append(aa[ok])
+                pb.append(bb[ok])
+                ps.append(sl[ok])
         pa = np.concatenate(pa) if pa else np.zeros(0, int)
         pb = np.concatenate(pb) if pb else np.zeros(0, int)
-        dt = self.t[pb] - self.t[pa]
-        # Links for the sweep clustering: any pair close enough in time.
-        near = dt <= MAX_GAP_FRAMES * self.frame_s
-        self.la, self.lb = pa[near], pb[near]
-        up = (self.lo[pb] + self.hi[pb]) > (self.lo[pa] + self.hi[pa])
-        df = np.where(up, self.hi[pb] - self.hi[pa], self.lo[pb] - self.lo[pa])
-        with np.errstate(divide="ignore", invalid="ignore"):
-            s = df / dt
-        ok = (dt > 0) & (np.abs(s) >= rate_min) & (np.abs(s) <= rate_max) & ((s > 0) == up)
-        self.pa, self.pb, self.ps, self.pdt = pa[ok], pb[ok], s[ok], dt[ok]
+        ps = np.concatenate(ps) if ps else np.zeros(0)
+        self.pa, self.pb, self.ps, self.pdt = pa, pb, ps, self.t[pb] - self.t[pa]
+        # Links for the sweep clustering: pairs at a sought rate, near in
+        # time, sorted by slope so each rate reads only its own window.
+        near = np.flatnonzero(self.pdt <= MAX_GAP_FRAMES * self.frame_s)
+        near = near[np.argsort(ps[near], kind="stable")]
+        self.la, self.lb, self.ls = pa[near], pb[near], ps[near]
+        self.dt_min = float(self.pdt[near].min()) if near.size else self.frame_s
         # Each pair votes over its slope's uncertainty: one frequency bin on
         # each edge over the time step, plus one histogram bin.
         e = self.bin_hz / self.pdt + np.maximum(SLOPE_BIN_HZ_S, SLOPE_BIN_FRAC * np.abs(self.ps))
@@ -259,11 +266,25 @@ class _Search:
         intercept alone, and no sweep bridges a gap.
         """
         u = self.lead(r) - r * self.t
-        m = self.active[self.la] & self.active[self.lb]
-        a, b = self.la[m], self.lb[m]
+        # |u_a - u_b| <= tol needs |slope - r| <= tol / dt: read that window.
+        w = self.tol(r) / self.dt_min
+        i0, i1 = np.searchsorted(self.ls, [r - w, r + w], side="left")
+        a, b = self.la[i0:i1], self.lb[i0:i1]
+        m = self.active[a] & self.active[b]
+        a, b = a[m], b[m]
         keep = np.abs(u[a] - u[b]) <= self.tol(r)
+        # Propagate labels over linked dashes only: an unlinked dash is a
+        # cluster of one, below any sweep's minimum.
         a, b = a[keep], b[keep]
-        lab = np.arange(self.t.size)
+        mark = np.zeros(self.t.size, bool)
+        mark[a] = True
+        mark[b] = True
+        nodes = np.flatnonzero(mark)
+        if nodes.size == 0:
+            return []
+        pos = np.cumsum(mark) - 1
+        a, b = pos[a], pos[b]
+        lab = np.arange(nodes.size)
         while True:
             old = lab.copy()
             np.minimum.at(lab, a, lab[b])
@@ -271,15 +292,24 @@ class _Search:
             lab = lab[lab]
             if np.array_equal(lab, old):
                 break
-        idx = np.flatnonzero(self.active)
-        idx = idx[np.lexsort((self.t[idx], lab[idx]))]
-        cuts = np.flatnonzero(np.diff(lab[idx])) + 1
-        return [g for g in np.split(idx, cuts) if g.size >= self.min_sweep]
+        big = np.bincount(lab, minlength=nodes.size) >= self.min_sweep
+        sel = np.flatnonzero(big[lab])
+        if sel.size == 0:
+            return []
+        sel = sel[np.lexsort((self.t[nodes[sel]], lab[sel]))]
+        cuts = np.flatnonzero(np.diff(lab[sel])) + 1
+        return np.split(nodes[sel], cuts)
 
     def split_gaps(self, g):
-        """Pieces of time-sorted ``g`` with no gap over MAX_GAP_FRAMES frames."""
+        """Pieces of time-sorted ``g`` with no gap over MAX_GAP_FRAMES frames.
+
+        A piece needs ``min_sweep`` distinct frames: a sweep leaves one dash
+        per frame on its line, and overlapping noise dashes in one frame
+        must not count as several.
+        """
         cuts = np.flatnonzero(np.diff(self.t[g]) > MAX_GAP_FRAMES * self.frame_s) + 1
-        return [p for p in np.split(g, cuts) if p.size >= self.min_sweep]
+        return [p for p in np.split(g, cuts)
+                if p.size >= self.min_sweep and np.unique(self.t[p]).size >= self.min_sweep]
 
     def ls_rate(self, groups, r):
         """Least-squares slope with one intercept per sweep."""
@@ -437,20 +467,17 @@ def _explain(starts, p):
     return int(inl.sum()), p
 
 
-def _fit_period(starts, dwell_s=None):
+def _fit_period(starts):
     """Period that explains most starts; ties go to the larger period.
 
     Trial periods come from the differences between each start and its
-    next 50 starts (up to 120 s, or half the dwell if longer), binned
-    within 1 %.  None for fewer than two starts.
+    next 50 starts, binned within 1 %: two sweeps give one trial however
+    far apart.  None for fewer than two starts.
     """
     s = np.sort(np.asarray(starts, dtype=float))
     if s.size < 2:
         return None
-    cap = max(PERIOD_MAX_S, 0.5 * (dwell_s if dwell_s else np.ptp(s)))
-    hi = np.minimum(np.searchsorted(s, s + cap, side="right"),
-                    np.arange(s.size) + 1 + PERIOD_NEIGHBOURS)
-    d = np.concatenate([s[i + 1:hi[i]] - s[i] for i in range(s.size)])
+    d = np.concatenate([s[i + 1:i + 1 + PERIOD_NEIGHBOURS] - s[i] for i in range(s.size)])
     d = np.sort(d[d > 1e-3])
     if d.size == 0:
         return None
@@ -485,10 +512,10 @@ def find_streaks(dashes: Sequence[Dash], *, view_lo_hz: float, view_hi_hz: float
                  rate_min_hz_s, rate_max_hz_s, min_dashes)
     streaks: list[Streak] = []
     tried: set = set()
-    for _ in range(MAX_ROUNDS):
+    while len(tried) < MAX_PEAK_TRIES:
         peaks, live = st.peaks(tried)
         found = False
-        for k in peaks:
+        for k in peaks[:MAX_PEAK_TRIES - len(tried)]:
             tried.add(k)
             r0 = st.peak_rate(k, live)
             if r0 is None:
@@ -535,7 +562,7 @@ def _streaks_at(st: _Search, r0: float) -> list[Streak]:
             # start still has its start where the source began it.
             edge = lo if rf > 0 else hi
             starts = sorted(float((edge - u) / rf) for u in us)
-            period = _fit_period(starts, np.ptp(st.t)) if len(fam) > 1 else None
+            period = _fit_period(starts) if len(fam) > 1 else None
             dur = span / abs(rf)
             duration = dur if period is None or dur < 0.95 * period else None
             good = 0

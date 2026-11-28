@@ -1,4 +1,6 @@
 """Per-bin background, dashes and the line search for the chirp scout's waterfall."""
+import time
+
 import numpy as np
 
 from hamsci_dsp.chirp.streaks import BinBackground, Dash, Streak, find_streaks, frame_dashes
@@ -99,7 +101,8 @@ def _frame_times(rng=None, *, dwell=45.0, jitter_s=0.0, drop_every=0):
 
 
 def _sweep_dashes(times, keep, *, centre, span, rate, period, t_first=0.0,
-                  n_sweeps=None, level=20.0, level_sd=0.0, rng=None, view=VIEW):
+                  n_sweeps=None, level=20.0, level_sd=0.0, rng=None, view=VIEW,
+                  bin_hz=SBIN, grid_hz=VIEW[0]):
     """Dashes a sawtooth sweep leaves in frames that integrate since the last frame.
 
     Sweep k runs from t_first + k * period for span / |rate| seconds; between
@@ -125,20 +128,20 @@ def _sweep_dashes(times, keep, *, centre, span, rate, period, t_first=0.0,
             lo, hi = max(lo, view[0]), min(hi, view[1] - 1.0)
             if hi <= lo:
                 continue
-            ia, ib = int((lo - VIEW[0]) // SBIN), int((hi - VIEW[0]) // SBIN)
+            ia, ib = int((lo - grid_hz) // bin_hz), int((hi - grid_hz) // bin_hz)
             if ib - ia < 1 or not keep[i]:
                 continue
             seen.add(k)
             pk = level + (rng.normal(0.0, level_sd) if level_sd else 0.0)
-            out.append(Dash(t_s=float(times[i]), f_lo_hz=VIEW[0] + ia * SBIN,
-                            f_hi_hz=VIEW[0] + ib * SBIN, peak_db=float(pk)))
+            out.append(Dash(t_s=float(times[i]), f_lo_hz=grid_hz + ia * bin_hz,
+                            f_hi_hz=grid_hz + ib * bin_hz, peak_db=float(pk)))
     return out, len(seen)
 
 
-def _find(dashes, view=VIEW):
+def _find(dashes, view=VIEW, bin_hz=SBIN, frame_s=FRAME):
     dashes = sorted(dashes, key=lambda d: (d.t_s, d.f_lo_hz))
     return find_streaks(dashes, view_lo_hz=view[0], view_hi_hz=view[1],
-                        bin_hz=SBIN, frame_s=FRAME)
+                        bin_hz=bin_hz, frame_s=frame_s)
 
 
 def _assert_codar(s, rate=CODAR["rate"]):
@@ -217,16 +220,15 @@ def test_single_sweep_has_no_period():
     assert abs(s.rate_hz_per_s - CODAR["rate"]) <= 0.01 * CODAR["rate"]
 
 
-def _noise_dashes(rng, times, per_frame=3.0):
+def _noise_dashes(rng, times, per_frame=3.0, view=VIEW, bin_hz=SBIN):
     """Random dashes: Poisson count per frame, uniform in frequency, 2-6 bins wide."""
-    out = []
-    for ti in times:
-        for _ in range(rng.poisson(per_frame)):
-            ia = int(rng.integers(0, int((VIEW[1] - VIEW[0]) / SBIN) - 6))
-            out.append(Dash(t_s=float(ti), f_lo_hz=VIEW[0] + ia * SBIN,
-                            f_hi_hz=VIEW[0] + (ia + int(rng.integers(1, 6))) * SBIN,
-                            peak_db=float(rng.uniform(6.0, 20.0))))
-    return out
+    n = rng.poisson(per_frame, len(times))
+    t = np.repeat(np.asarray(times, dtype=float), n)
+    ia = rng.integers(0, int((view[1] - view[0]) / bin_hz) - 6, t.size)
+    ib = ia + rng.integers(1, 6, t.size)
+    pk = rng.uniform(6.0, 20.0, t.size)
+    return [Dash(t_s=float(a), f_lo_hz=view[0] + i * bin_hz, f_hi_hz=view[0] + j * bin_hz,
+                 peak_db=float(p)) for a, i, j, p in zip(t, ia, ib, pk)]
 
 
 def test_noise_and_carriers_make_no_streak():
@@ -241,3 +243,51 @@ def test_codar_in_a_busy_band_makes_one_streak():
     streaks = _find(dashes + _noise_dashes(np.random.default_rng(12), t))
     assert len(streaks) == 1
     _assert_codar(streaks[0])
+
+
+# Coarse view: the whole HF range in 4 kHz bins, a frame every 0.4 s.
+COARSE = (0.0, 64.8e6)
+CBIN, CFRAME = 4000.0, 0.4
+
+
+def test_two_sweep_coarse_family_keeps_its_period():
+    # An ionosonde sweeping 2-30 MHz at 100 kHz/s every 900 s: a dwell
+    # catches two sweeps, and the one start difference gives the period.
+    t = np.arange(0.0, 1500.0, CFRAME)
+    dashes, n = _sweep_dashes(t, np.ones(t.size, bool), centre=16.0e6, span=28.0e6,
+                              rate=100e3, period=900.0, t_first=100.0, n_sweeps=2,
+                              view=COARSE, bin_hz=CBIN, grid_hz=COARSE[0])
+    assert n == 2
+    streaks = _find(dashes, view=COARSE, bin_hz=CBIN, frame_s=CFRAME)
+    assert len(streaks) == 1
+    s = streaks[0]
+    assert s.n_sweeps == 2
+    assert s.period_s is not None and abs(s.period_s - 900.0) <= 9.0
+    assert abs(s.rate_hz_per_s - 100e3) <= 1e3
+
+
+# Bounds for the dense dwells.  On the devbox the coarse case takes ~0.7 s
+# and the fine ~1.3 s (task-2 report); before the link filter they took
+# ~85 s and ~17 s.  10 s and 5 s leave a loaded machine room yet still
+# fail a return to quadratic work.
+def test_dense_coarse_dwell_is_fast_and_empty():
+    rng = np.random.default_rng(21)
+    t = np.arange(0.0, 900.0, CFRAME)
+    dashes = _noise_dashes(rng, t, per_frame=30.0, view=COARSE, bin_hz=CBIN)
+    t0 = time.perf_counter()
+    streaks = _find(dashes, view=COARSE, bin_hz=CBIN, frame_s=CFRAME)
+    elapsed = time.perf_counter() - t0
+    assert streaks == []
+    assert elapsed < 10.0
+
+
+def test_dense_fine_dwell_is_fast_and_empty():
+    rng = np.random.default_rng(22)
+    view = (4.0e6, 6.0e6)
+    t, _ = _frame_times()
+    dashes = _noise_dashes(rng, t, per_frame=60.0, view=view)
+    t0 = time.perf_counter()
+    streaks = _find(dashes, view=view)
+    elapsed = time.perf_counter() - t0
+    assert streaks == []
+    assert elapsed < 5.0
