@@ -69,6 +69,11 @@ TIER 3: Static Fallback
     - Uses the original fixed constants
     - Only used during initialization or error conditions
 
+GRIDS: PyIRI (pyiri_tier.pyiri_grid, optional extra `iri`)
+    - Not a tier of IonosphericModel, which answers one point at a time
+    - foF2 and hmF2 over many points for a whole UTC day in one call,
+      from that day's F10.7 alone; feeds wd30's iono_model_hourly
+
 CALIBRATION LAYER:
 ------------------
 All tiers are refined by a CALIBRATION mechanism that learns from

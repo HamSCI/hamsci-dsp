@@ -19,6 +19,7 @@ extras:
 | Extra | Adds | For |
 |-------|------|-----|
 | `iono` | `iri2020` (builds with gfortran) | the IRI ionosphere model in `hamsci_dsp.ionosphere` |
+| `iri` | `PyIRI` (pure Python; pulls scipy, pandas, matplotlib, netCDF4) | global foF2/hmF2 grids from daily F10.7: `hamsci_dsp.ionosphere.pyiri_grid` |
 | `tomography` | `scipy` | E/F-layer tomography in `hamsci_dsp.ionosphere.tomography` |
 
 ```bash

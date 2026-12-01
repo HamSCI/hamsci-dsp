@@ -39,6 +39,12 @@ tomography = [
 iono = [
     "iri2020>=1.7",
 ]
+# PyIRI tier (hamsci_dsp.ionosphere.pyiri_grid): NASA's pure-Python IRI, global
+# grids from daily F10.7 alone; no Fortran.  Pulls scipy, pandas, matplotlib
+# and netCDF4 (PyIRI's own dependencies).
+iri = [
+    "PyIRI>=0.1.7",
+]
 # HF ray tracing (hamsci_dsp.raytrace) wraps HamSCI's PyLAP/PHaRLAP, which
 # stays out of the published extras: PHaRLAP is license-restricted and staged
 # by the operator, and the PyPI name "pylap" belongs to an unrelated,
