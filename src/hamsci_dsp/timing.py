@@ -368,7 +368,8 @@ def acquire_anchor_utc(
     sample_rate: int = 12000,
     now_fn: Optional[Callable[[], float]] = None,
     anchor_hint_utc: Optional[float] = None,
-) -> AnchorUTC:
+    max_stale_seconds: Optional[float] = None,
+) -> Optional[AnchorUTC]:
     """Pin one RTP timestamp to UTC — the canonical anchor every sigmond
     slot/frame recorder establishes once at stream start.
 
@@ -407,6 +408,16 @@ def acquire_anchor_utc(
     and 136 FT8 spots left the station labelled four days ahead.  Pass the
     UTC the anchor was first given.  Default: ``now_fn() + offset`` — correct
     only for an RTP that IS recent, i.e. the first anchor.
+
+    ``max_stale_seconds`` — opt-in guard for that FIRST anchor (no
+    ``anchor_hint_utc``): when ``rtp_to_utc`` lands more than this far from
+    ``now_fn()``, the channel_info still carries an OLD GPS_TIME/RTP_TIMESNAP
+    pair and the result is returned as None, "not ready", for the caller to
+    retry on a later packet.  WB7ABP 2026-12-08: after a short radiod restart
+    the first delivery beat the first STATUS with the new pair, the anchor
+    landed 859 s off and wspr-recorder harvested nothing until restarted.
+    Never applied to a re-pin (``anchor_hint_utc`` given), whose refreshed
+    pair may legitimately move the anchor.
     """
     # Resolve at call time (not as a default arg) so ``time.time`` stays
     # patchable and an explicit now_fn still wins.
@@ -438,6 +449,16 @@ def acquire_anchor_utc(
         except Exception as exc:  # noqa: BLE001
             logger.warning("rtp_to_utc raised at anchor: %s", exc)
             utc_sec = None
+        if (utc_sec is not None and max_stale_seconds is not None
+                and anchor_hint_utc is None
+                and abs(utc_sec - now_fn()) > max_stale_seconds):
+            logger.warning(
+                "anchor not ready: rtp_to_utc puts RTP %d %+.1f s from now "
+                "(bound %.1f s); channel_info still holds an old "
+                "GPS_TIME/RTP_TIMESNAP pair -- retrying on a later packet",
+                int(first_rtp) & 0xFFFFFFFF, utc_sec - now_fn(),
+                max_stale_seconds)
+            return None
         if utc_sec is not None:
             return AnchorUTC(
                 utc=utc_sec + offset_sec,

@@ -508,3 +508,67 @@ def test_anchor_needs_only_the_published_offset_field():
     assert a.source == "rtp_to_utc+authority"
     assert abs(a.utc - (1_700_000_000.0 + 0.002)) < 1e-9
     assert a.offset_seconds == 0.002
+
+
+# ── stale anchor pair (WB7ABP 2026-12-08) ─────────────────────────────────
+# After a short radiod restart the first delivery can arrive before the first
+# STATUS packet carrying the new GPS_TIME/RTP_TIMESNAP pair.  rtp_to_utc(new
+# RTP, OLD pair) then lands far from now (859 s on WB7ABP).  With
+# max_stale_seconds set, the FIRST anchor (no anchor_hint_utc) refuses such a
+# result and returns None ("not ready"), so the caller waits for a later
+# packet instead of pinning a grid 14 min ahead.
+
+def _rtp_to_utc_at(utc):
+    return lambda rtp, ci, wallclock_hint_sec=None: utc
+
+
+def test_stale_pair_is_not_ready():
+    a = acquire_anchor_utc(
+        first_rtp=12345, channel_info=object(),
+        rtp_to_utc=_rtp_to_utc_at(1_700_000_859.1), snapshot=None,
+        now_fn=lambda: 1_700_000_000.0, max_stale_seconds=5.0,
+    )
+    assert a is None
+
+
+def test_fresh_pair_within_bound_is_pinned():
+    a = acquire_anchor_utc(
+        first_rtp=12345, channel_info=object(),
+        rtp_to_utc=_rtp_to_utc_at(1_700_000_000.4), snapshot=None,
+        now_fn=lambda: 1_700_000_000.0, max_stale_seconds=5.0,
+    )
+    assert a is not None and a.rtp_referenced
+    assert a.utc == 1_700_000_000.4
+
+
+def test_stale_bound_is_off_by_default():
+    a = acquire_anchor_utc(
+        first_rtp=12345, channel_info=object(),
+        rtp_to_utc=_rtp_to_utc_at(1_700_000_859.1), snapshot=None,
+        now_fn=lambda: 1_700_000_000.0,
+    )
+    assert a is not None and a.utc == 1_700_000_859.1
+
+
+def test_stale_bound_never_applies_to_a_re_pin_with_a_hint():
+    # Slide-follow re-pins a FIXED anchor RTP with the UTC it was first given;
+    # a refreshed pair may legitimately move it, so the bound stays out.
+    a = acquire_anchor_utc(
+        first_rtp=12345, channel_info=object(),
+        rtp_to_utc=_rtp_to_utc_at(1_700_000_859.1), snapshot=None,
+        now_fn=lambda: 1_700_090_000.0, anchor_hint_utc=1_700_000_000.0,
+        max_stale_seconds=5.0,
+    )
+    assert a is not None and a.utc == 1_700_000_859.1
+
+
+def test_stale_bound_compares_after_the_authority_offset():
+    # The offset is applied to both sides, so it never counts as staleness:
+    # rtp_to_utc 1.5 s from now passes a 2 s bound with a +2 s offset.
+    a = acquire_anchor_utc(
+        first_rtp=12345, channel_info=object(),
+        rtp_to_utc=_rtp_to_utc_at(1_700_000_001.5),
+        snapshot=_Snap(offset_ns=2_000_000_000),   # +2 s
+        now_fn=lambda: 1_700_000_000.0, max_stale_seconds=2.0,
+    )
+    assert a is not None and abs(a.utc - 1_700_000_003.5) < 1e-9
