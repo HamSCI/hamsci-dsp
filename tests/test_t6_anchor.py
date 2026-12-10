@@ -82,3 +82,22 @@ def test_future_stamp_is_a_clock_fault(tmp_path):
     dict(anchor_input_index=-1.0)])
 def test_non_finite_or_negative_values_read_none(tmp_path, over):
     assert read_t6_anchor(_write(tmp_path, **over), now_ns=NOW) is None
+
+
+def test_verified_through_and_generation_read_when_present(tmp_path):
+    # hf-timestd publishes both since the CODAR diagnosis of 2026-12-10.
+    p = _write(tmp_path, verified_through_utc_ns=1_800_000_123_000_000_000, anchor_generation=7)
+    a = read_t6_anchor(p, now_ns=NOW)
+    assert (a.verified_through_utc_ns, a.anchor_generation) == (1_800_000_123_000_000_000, 7)
+
+
+def test_files_without_them_read_none_for_both(tmp_path):
+    a = read_t6_anchor(_write(tmp_path), now_ns=NOW)
+    assert (a.verified_through_utc_ns, a.anchor_generation) == (None, None)
+
+
+@pytest.mark.parametrize("over", [{"verified_through_utc_ns": "soon"},
+                                  {"anchor_generation": 1.5},
+                                  {"verified_through_utc_ns": -1}])
+def test_bad_verification_fields_read_none(tmp_path, over):
+    assert read_t6_anchor(_write(tmp_path, **over), now_ns=NOW) is None

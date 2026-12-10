@@ -42,6 +42,12 @@ class T6Anchor:
     p: Optional[float]
     a_level_provenance: str
     updated_at_ns: int
+    # Since 2026-12-10 (CODAR diagnosis): the UTC second of the pilot edge that last
+    # confirmed the anchor, and an id that changes on every break in continuity.  A
+    # label is good only up to verified_through, and only while the generation holds.
+    # None in a file from an older hf-timestd.
+    verified_through_utc_ns: Optional[int] = None
+    anchor_generation: Optional[int] = None
 
     def utc_ns_at(self, input_index: float) -> int:
         """UTC nanoseconds at ``input_index``.  The index difference comes
@@ -58,6 +64,15 @@ class T6Anchor:
 def _iso_to_ns(text: str) -> int:
     t = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     return int(t.timestamp()) * 1_000_000_000
+
+
+def _opt_count(v) -> Optional[int]:
+    """None stays None; otherwise a non-negative integer, or ValueError."""
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+        raise ValueError("not a non-negative integer: %r" % (v,))
+    return v
 
 
 def read_t6_anchor(path: Path = ANCHOR_PATH, *, now_ns: int) -> Optional[T6Anchor]:
@@ -80,6 +95,8 @@ def read_t6_anchor(path: Path = ANCHOR_PATH, *, now_ns: int) -> Optional[T6Ancho
             p=None if p is None else float(p),
             a_level_provenance=str(doc["a_level_provenance"]),
             updated_at_ns=_iso_to_ns(doc["updated_at"]),
+            verified_through_utc_ns=_opt_count(doc.get("verified_through_utc_ns")),
+            anchor_generation=_opt_count(doc.get("anchor_generation")),
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
