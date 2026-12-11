@@ -56,3 +56,19 @@ def test_short_iq_is_refused():
     import pytest
     with pytest.raises(ValueError):
         decode_step(P4, noise(0)[:NS - 1], Decoder(10000))
+
+
+def test_multiplexed_program_decodes_at_the_physical_pri():
+    from digisonde_fixtures import PROGRAM_14153
+    from hamsci_dsp.digisonde.codes import multiplex_pulse_index
+    p = PROGRAM_14153                          # 16 pulses at 20 ms effective, 10 ms physical
+    gate, phys = 250, 1000
+    wave = template(p.n_ipp * phys, 1e5, 10000, 3)
+    x = np.zeros(p.n_ipp * 2 * phys, np.complex64)
+    for l in range(p.n_ipp):
+        slot = multiplex_pulse_index(l, 4, 2)
+        x[slot * phys + gate:(slot + 1) * phys] = wave[l * phys:(l + 1) * phys - gate]
+    r = np.random.default_rng(6)
+    x += (0.02 * (r.standard_normal(x.size) + 1j * r.standard_normal(x.size))).astype(np.complex64)
+    snr, floor = decode_step(p, x, Decoder(10000))
+    assert snr.shape == (2, 1000) and int(np.argmax(snr[0])) == gate
