@@ -29,6 +29,7 @@ PERIODS = (0.25, 0.5, 1.0)
 NULL_PERIODS = (0.71, 1.37)
 PERIOD_TOL = 1e-3
 GROUP_FRAC = 0.10
+ALIAS_SIGMA_RATIO = 3.0  # a cross-sign alias is this much weaker than its source
 SCORE_HALF_WIDTH = 3       # bins either side of a peak for period and null scores
 
 
@@ -168,7 +169,9 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     may have wrapped it; such a peak still suppresses its neighbours).  Non-maximum suppression over ±``nms_bins`` runs
     within each family and then across families.  A weaker peak at another
     period that sits where a stronger sweep of the same rate lands when folded
-    at that period (its fold image) drops out too.
+    at that period (its fold image) drops out too, as does a peak of the
+    opposite sign and similar |rate| within a 3× stronger peak's sweep span
+    (a frame-grid alias of that sweep).
     """
     q = np.asarray(power_db)
     u = np.asarray(u_s, dtype=np.float64)
@@ -212,7 +215,8 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     for c, at_edge in cands:
         if len(out) >= max_peaks:
             break
-        if any(abs(c.bin - k.bin) <= nms_bins or _is_image(c, k, bin_hz, n) for k in kept):
+        if any(abs(c.bin - k.bin) <= nms_bins or _is_image(c, k, bin_hz, n)
+               or _is_alias(c, k, bin_hz, n) for k in kept):
             continue
         kept.append(c)
         if not at_edge:
@@ -242,6 +246,22 @@ def _is_image(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
             if min(d, n_bins - d) <= SCORE_HALF_WIDTH:
                 return True
     return False
+
+
+def _is_alias(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
+    """Whether weaker peak ``c`` is an opposite-sign alias of stronger peak
+    ``k``: |rate| within 10 %, ``k`` at least ``ALIAS_SIGMA_RATIO`` times as
+    strong, and ``c`` within ``k``'s sweep span, round(|r|·P/bin) bins (mod N).
+    On a regular frame grid a few frame phases of a strong sweep can stack in
+    the opposite-sign fold (15 s on an exact 0.15 s grid: ~9 sigma beside ~76)."""
+    rk, rc = k.family.rate_hz_s, c.family.rate_hz_s
+    if rk * rc >= 0 or abs(abs(rc) - abs(rk)) > GROUP_FRAC * abs(rk):
+        return False
+    if k.sigma < ALIAS_SIGMA_RATIO * c.sigma:
+        return False
+    span = int(round(abs(rk) * k.family.period_s / bin_hz))
+    d = (c.bin - k.bin) % n_bins
+    return min(d, n_bins - d) <= span
 
 
 def arrival_phase(peak: FoldPeak, sweep_lo_hz: Optional[float]

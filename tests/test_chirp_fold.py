@@ -153,3 +153,36 @@ def test_short_period_sweep_reports_no_long_period_phantom():
         out = run(p, u, fams)
         assert [(pk.family.period_s, abs(pk.bin - 1000) <= 1) for pk in out] == [(0.25, True)]
 
+
+
+def exact_grid(frames, seed, f_top=600):
+    """Frames on an exact 0.15 s grid (the scout's poll), no jitter."""
+    rng = np.random.default_rng(seed)
+    u = U0 + 0.15 * np.arange(frames)
+    p = rng.normal(0.0, 1.0, (len(u), N))
+    b = np.rint(f_top + R * np.mod(u, 1.0) / BIN_HZ).astype(int)
+    p[np.arange(len(u)), b] += 12.0
+    return p, u
+
+
+def test_exact_cadence_without_jitter_discriminates_rate():
+    # u mod 1 takes 20 values.  The wrong sign stays under 8 sigma, and the
+    # opposite-sign 0.5 s alias a 15 s dwell stacks (~9 sigma) drops out.
+    from hamsci_dsp.chirp.fold import cfar
+    for frames in (67, 80, 100):           # 10, 12 and 15 s dwells
+        for seed in (1, 2, 3, 7):
+            p, u = exact_grid(frames, seed)
+            assert cfar(fold(whiten(p), u, -R, 1.0, BIN_HZ)).max() < 8.0
+            out = run(p, u)
+            assert [(pk.family.key, abs(pk.bin - 600) <= 1) for pk in out] == [("-25734@1", True)]
+
+
+def test_opposite_sign_sweeper_far_away_still_nominates():
+    # A genuine +25734@1 sweeper 1000 bins away, comparable in strength.
+    p, u = waterfall(f_top=600)
+    b = np.rint(1600 - R * np.mod(u, 1.0) / BIN_HZ).astype(int)
+    p[np.arange(len(u)), b] += 12.0
+    out = run(p, u)
+    keys = sorted((pk.family.key, pk.bin) for pk in out)
+    assert [k for k, _ in keys] == ["-25734@1", "25734@1"]
+    assert abs(dict(keys)["25734@1"] - 1600) <= 1
