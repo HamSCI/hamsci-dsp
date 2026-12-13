@@ -166,9 +166,9 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     bins of the 0.71 s and 1.37 s folds at the same rate, and when it lies at
     least round(|r|·P/bin) bins from either edge (closer, the circular fold
     may have wrapped it; such a peak still suppresses its neighbours).  Non-maximum suppression over ±``nms_bins`` runs
-    within each family and then across families.  A weaker peak at a shorter
-    period that sits where a stronger, longer-period sweep of the same rate
-    lands when folded short (its P/2 or P/4 image) drops out too.
+    within each family and then across families.  A weaker peak at another
+    period that sits where a stronger sweep of the same rate lands when folded
+    at that period (its fold image) drops out too.
     """
     q = np.asarray(power_db)
     u = np.asarray(u_s, dtype=np.float64)
@@ -212,7 +212,7 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     for c, at_edge in cands:
         if len(out) >= max_peaks:
             break
-        if any(abs(c.bin - k.bin) <= nms_bins or _is_image(c, k, bin_hz) for k in kept):
+        if any(abs(c.bin - k.bin) <= nms_bins or _is_image(c, k, bin_hz, n) for k in kept):
             continue
         kept.append(c)
         if not at_edge:
@@ -220,28 +220,40 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     return out
 
 
-def _is_image(c: FoldPeak, k: FoldPeak, bin_hz: float) -> bool:
+def _is_image(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
     """Whether weaker peak ``c`` is where stronger peak ``k``'s sweep lands
-    when folded at ``c``'s shorter period.  A sweep of period P folded at
-    P/n stacks at n places, ``r·j·P/n/bin`` bins apart (j = 0..n-1); all but
-    j = 0 are images, not transmitters."""
+    when folded at the wrong one of their two periods.
+
+    A sweep folded at a period n times shorter or longer than its own (n = 2
+    or 4 here) stacks at n places, ``r·j·P_short/bin`` bins apart (j = 0..n-1);
+    all but j = 0 are images.  The shorter fold of a long sweep puts them on
+    one side of the top bin, the longer fold of a short sweep on the other, so
+    both signs of j count.  Bins compare mod N: the fold is circular."""
     rk, rc = k.family.rate_hz_s, c.family.rate_hz_s
     pk, pc = k.family.period_s, c.family.period_s
-    if pc >= pk or rk * rc <= 0 or abs(rc - rk) > GROUP_FRAC * abs(rk):
+    if pc == pk or rk * rc <= 0 or abs(rc - rk) > GROUP_FRAC * abs(rk):
         return False
-    n = int(round(pk / pc))
-    step = rk * pc / bin_hz
-    return any(abs(c.bin - (k.bin + j * step)) <= SCORE_HALF_WIDTH for j in range(1, n))
+    p_short, p_long = min(pk, pc), max(pk, pc)
+    n = int(round(p_long / p_short))
+    step = rk * p_short / bin_hz
+    for j in range(1, n):
+        for sgn in (1, -1):
+            d = (c.bin - (k.bin + sgn * j * step)) % n_bins
+            if min(d, n_bins - d) <= SCORE_HALF_WIDTH:
+                return True
+    return False
 
 
 def arrival_phase(peak: FoldPeak, sweep_lo_hz: Optional[float]
                   ) -> tuple[Optional[float], float]:
-    """When in each period the sweep starts, as (phase_s, sigma_s).
+    """How far into its sweep the transmitter stands at each whole period, as
+    (phase_s, sigma_s).
 
     The peak's frequency is where the transmitter sits at each UTC instant
     with ``u mod P = 0``.  A rising sweep starts at ``sweep_lo``, a falling one
-    at ``sweep_hi = sweep_lo + bw``; the phase is the time from that start to
-    the peak frequency, mod P.  ``None`` without ``sweep_lo``.  sigma_s is one
+    at ``sweep_hi = sweep_lo + bw``; phase_s is the time from that start to
+    the peak frequency, mod P.  The sweep therefore starts (−phase_s) mod P
+    after each whole period.  ``None`` without ``sweep_lo``.  sigma_s is one
     bin of frequency over the rate.
     """
     rate = peak.family.rate_hz_s

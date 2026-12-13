@@ -138,3 +138,18 @@ def test_arrival_phase_from_top_frequency():
     assert sigma == BIN_HZ / abs(R) == 150 / 25734
     assert abs(phase - 0.3) <= sigma
     assert arrival_phase(pk, None) == (None, sigma)
+
+
+def test_short_period_sweep_reports_no_long_period_phantom():
+    # A 0.5 s sweep folded at 1 s stacks half-strength at f_top and at
+    # f_top - r*0.5/bin; a 0.25 s sweep likewise at 0.5 and 1 s.  Only the
+    # true period may report.
+    fams = FAMILIES + [fam(R, 0.25, 25734.0 * 0.25)]
+    for seed in (1, 2, 3):
+        p, u = waterfall(rate=2 * R, period=0.5, seed=seed)
+        out = run(p, u, fams)
+        assert [(pk.family.period_s, abs(pk.bin - 600) <= 1) for pk in out] == [(0.5, True)]
+        p, u = waterfall(rate=R, period=0.25, f_top=1000, seed=seed)
+        out = run(p, u, fams)
+        assert [(pk.family.period_s, abs(pk.bin - 1000) <= 1) for pk in out] == [(0.25, True)]
+
