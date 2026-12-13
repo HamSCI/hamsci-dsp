@@ -6,10 +6,13 @@ seconds, locked to UTC.  At an absolute UTC instant ``u`` it sits at
 by ``r * (u_k mod P)`` and sums the frames, so a sweep of that family stacks
 into one bin: its frequency at each UTC instant where ``u mod P = 0``.
 
-The scout folds each family at 0.25, 0.5 and 1 s, keeps the period that scores
-highest, and nominates a peak only when it also beats two null periods (0.71
-and 1.37 s) at the same rate.  Whitening, fold and CFAR follow the 2026-12
-survey prototype (``survey_fold.py``) in behaviour.
+A sweep that starts phi after each whole period (propagation and site delay)
+splits that fold into two stacks one sweep width apart; ``healed_fold`` joins
+them, and the scores come from it.  The scout folds each family at 0.25, 0.5
+and 1 s, keeps the period that scores highest, and nominates a peak only when
+it also beats two null periods (0.71 and 1.37 s) at the same rate.
+Whitening, fold and CFAR follow the 2026-12 survey prototype
+(``survey_fold.py``) in behaviour; the healing goes beyond it.
 
 ``u_s`` holds absolute UTC seconds from radiod's ``gps_time``, never host
 time and never relative to the first frame: the fold's phase depends on it.
@@ -131,6 +134,48 @@ def fold(z: np.ndarray, u_s: np.ndarray, rate_hz_s: float, period_s: float,
     return acc / np.float32(np.sqrt(k_frames))
 
 
+def healed_fold(z: np.ndarray, u_s: np.ndarray, rate_hz_s: float, period_s: float,
+                bin_hz: float) -> np.ndarray:
+    """``fold`` with the sweep's start phase left free: the fold of a sweep
+    that starts any time within the period, healed into one stack.
+
+    A sweep starting phi after each whole period splits the plain fold in
+    two: frames with u mod P >= phi stack at f(start) + |r|·phi beyond the
+    start edge, the rest one sweep width, round(r·P/bin) bins, away.  The
+    fold therefore also reads, for each bin, the frames on one side of a
+    split point from that partner bin and keeps the best split: frames with
+    u mod P below a split up to P/2 read one sweep width along the sweep
+    (the stack lands beyond the start edge), frames at or above a split from
+    P/2 read one sweep width back (the stack lands in the band).  The larger
+    share of the sweep thus stays where the plain fold put it, and a sweep
+    at its true period stacks whole at any phi, while one folded at half or
+    twice its period still stacks at most half: the period choice holds.
+    Each frame still adds one row, so the noise matches ``fold``'s.  Bins
+    wrap mod N as in ``fold``."""
+    zz = np.asarray(z, dtype=np.float32)
+    k_frames, n = zz.shape
+    if k_frames == 0:
+        return np.zeros(n, np.float32)
+    u = np.asarray(u_s, dtype=np.float64)
+    s = _shifts(u, rate_hz_s, period_s, bin_hz, n)
+    w = int(round(rate_hz_s * period_s / bin_hz))
+    # Row k of view[k, j] is z[k] rotated left by j: no modulo per bin.
+    view = np.lib.stride_tricks.sliding_window_view(
+        np.concatenate([zz, zz], axis=1), n, axis=1)
+    plain = view[np.arange(k_frames), s]
+    acc = plain.sum(0)
+    m = np.mod(u, period_s)
+    gain = np.zeros(n, np.float32)
+    for side, sel, order in ((w, m < period_s / 2, np.argsort(m)),
+                             (-w, m >= period_s / 2, np.argsort(-m))):
+        ks = order[sel[order]]
+        if len(ks) == 0:
+            continue
+        d = view[ks, (s[ks] + side) % n] - plain[ks]
+        gain = np.maximum(gain, np.cumsum(d, 0).max(0))
+    return (acc + gain) / np.float32(np.sqrt(k_frames))
+
+
 def cfar(a: np.ndarray) -> np.ndarray:
     """Score against the fold's own noise: (a − median a) / (1.4826·MAD a)."""
     m = np.median(a)
@@ -161,13 +206,16 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     """Fold one dwell (K frames × N bins of dB, bin 0 at ``f0_hz``) over the
     families and return the nominated peaks, strongest first.
 
-    Each family folds at 0.25, 0.5 and 1 s; a peak keeps the period that
-    scores highest within ±3 bins.  It counts when its score reaches
+    Each family folds (``healed_fold``) at 0.25, 0.5 and 1 s; a peak keeps
+    the period that scores highest within ±3 bins.  It counts when its score reaches
     ``nominate_sigma`` and ``null_contrast`` times the best score within ±3
     bins of the 0.71 s and 1.37 s folds at the same rate, and when it lies at
     least round(|r|·P/bin) bins from either edge (closer, the circular fold
-    may have wrapped it; such a peak still suppresses its neighbours).  Non-maximum suppression over ±``nms_bins`` runs
-    within each family and then across families.  A weaker peak at another
+    may have wrapped it; such a peak, like one the null contrast refuses,
+    still suppresses its neighbours).  Non-maximum suppression over
+    ±``nms_bins`` runs within each family and then across families.  A weaker
+    peak of the same period and rate one sweep width from a stronger one
+    (the other half of a split sweep) drops out.  A weaker peak at another
     period that sits where a stronger sweep of the same rate lands when folded
     at that period (its fold image) drops out too, as does a peak of the
     opposite sign and similar |rate| within a 3× stronger peak's sweep span
@@ -183,12 +231,12 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     n = z.shape[1]
     cands: list[tuple[FoldPeak, bool]] = []
     for f in families:
-        scores = {p: cfar(fold(z, u, f.rate_hz_s, p, bin_hz)) for p in PERIODS}
+        scores = {p: cfar(healed_fold(z, u, f.rate_hz_s, p, bin_hz)) for p in PERIODS}
         best = np.max(np.stack([scores[p] for p in PERIODS]), 0)
         found = _peaks(best, nominate_sigma, nms_bins, max_peaks)
         if not found:
             continue
-        nulls = [cfar(fold(z, u, f.rate_hz_s, p, bin_hz)) for p in NULL_PERIODS]
+        nulls = [cfar(healed_fold(z, u, f.rate_hz_s, p, bin_hz)) for p in NULL_PERIODS]
         for i, _ in found:
             ps = {p: _window_max(scores[p], i) for p in PERIODS}
             period = max(PERIODS, key=lambda p: (ps[p], p))
@@ -196,10 +244,9 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
             if sigma < nominate_sigma:
                 continue
             null_max = max(_window_max(a, i) for a in nulls)
-            if sigma < null_contrast * null_max:
-                continue
+            refused = sigma < null_contrast * null_max
             margin = int(round(abs(f.rate_hz_s) * period / bin_hz))
-            at_edge = i < margin or i > n - 1 - margin
+            at_edge = refused or i < margin or i > n - 1 - margin
             fam = f if period == f.period_s else Family(
                 rate_hz_s=f.rate_hz_s, period_s=period, sweep_bw_hz=f.sweep_bw_hz,
                 key=f"{round(f.rate_hz_s)}@{period:g}")
@@ -207,8 +254,9 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
                 family=fam, bin=i, freq_hz=f0_hz + i * bin_hz, sigma=sigma,
                 null_ratio=sigma / null_max if null_max > 0 else float("inf"),
                 period_scores=ps, bin_hz=float(bin_hz)), at_edge))
-    # Edge peaks stay in the selection, so they still suppress their
-    # neighbours and images, and drop out only of the report.
+    # Edge peaks, and peaks the null contrast refuses, stay in the selection,
+    # so they still suppress their neighbours, images and wrap partners, and
+    # drop out only of the report.
     cands.sort(key=lambda c: -c[0].sigma)
     kept: list[FoldPeak] = []
     out: list[FoldPeak] = []
@@ -216,7 +264,8 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
         if len(out) >= max_peaks:
             break
         if any(abs(c.bin - k.bin) <= nms_bins or _is_image(c, k, bin_hz, n)
-               or _is_alias(c, k, bin_hz, n) for k in kept):
+               or _is_wrap(c, k, bin_hz, n) or _is_alias(c, k, bin_hz, n)
+               for k in kept):
             continue
         kept.append(c)
         if not at_edge:
@@ -232,7 +281,9 @@ def _is_image(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
     or 4 here) stacks at n places, ``r·j·P_short/bin`` bins apart (j = 0..n-1);
     all but j = 0 are images.  The shorter fold of a long sweep puts them on
     one side of the top bin, the longer fold of a short sweep on the other, so
-    both signs of j count.  Bins compare mod N: the fold is circular."""
+    both signs of j count.  The healed fold can also read each stack one
+    sweep width (n steps, at the longer period) along, so j runs to 2n - 1.
+    Bins compare mod N: the fold is circular."""
     rk, rc = k.family.rate_hz_s, c.family.rate_hz_s
     pk, pc = k.family.period_s, c.family.period_s
     if pc == pk or rk * rc <= 0 or abs(rc - rk) > GROUP_FRAC * abs(rk):
@@ -240,7 +291,7 @@ def _is_image(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
     p_short, p_long = min(pk, pc), max(pk, pc)
     n = int(round(p_long / p_short))
     step = rk * p_short / bin_hz
-    for j in range(1, n):
+    for j in range(1, 2 * n):
         for sgn in (1, -1):
             d = (c.bin - (k.bin + sgn * j * step)) % n_bins
             if min(d, n_bins - d) <= SCORE_HALF_WIDTH:
@@ -248,18 +299,35 @@ def _is_image(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
     return False
 
 
+def _is_wrap(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
+    """Whether weaker peak ``c`` is the other half of stronger peak ``k``'s
+    split sweep: the same period, the same sign and rate within 10 %, and
+    round(|r|·P/bin) bins away (±3, mod N).  A sweep that starts part-way
+    into its period stacks in two places one sweep width apart."""
+    rk, rc = k.family.rate_hz_s, c.family.rate_hz_s
+    if (abs(c.family.period_s - k.family.period_s) > 1e-9 or rk * rc <= 0
+            or abs(rc - rk) > GROUP_FRAC * abs(rk)):
+        return False
+    w = int(round(abs(rk) * k.family.period_s / bin_hz))
+    d = (c.bin - k.bin) % n_bins
+    return min(abs(d - w), abs(n_bins - d - w)) <= SCORE_HALF_WIDTH
+
+
 def _is_alias(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:
     """Whether weaker peak ``c`` is an opposite-sign alias of stronger peak
     ``k``: |rate| within 10 %, ``k`` at least ``ALIAS_SIGMA_RATIO`` times as
-    strong, and ``c`` within ``k``'s sweep span, round(|r|·P/bin) bins (mod N).
-    On a regular frame grid a few frame phases of a strong sweep can stack in
-    the opposite-sign fold (15 s on an exact 0.15 s grid: ~9 sigma beside ~76)."""
+    strong, and ``c`` within the two peaks' sweep spans, round(|r|·P/bin)
+    bins each (mod N): the healed fold may carry an alias one sweep width
+    further.  On a regular frame grid a few frame phases of a strong sweep
+    can stack in the opposite-sign fold (15 s on an exact 0.15 s grid: ~9
+    sigma beside ~76)."""
     rk, rc = k.family.rate_hz_s, c.family.rate_hz_s
     if rk * rc >= 0 or abs(abs(rc) - abs(rk)) > GROUP_FRAC * abs(rk):
         return False
     if k.sigma < ALIAS_SIGMA_RATIO * c.sigma:
         return False
-    span = int(round(abs(rk) * k.family.period_s / bin_hz))
+    span = int(round((abs(rk) * k.family.period_s + abs(rc) * c.family.period_s)
+                     / bin_hz))
     d = (c.bin - k.bin) % n_bins
     return min(d, n_bins - d) <= span
 

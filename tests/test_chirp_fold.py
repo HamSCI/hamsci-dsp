@@ -20,9 +20,11 @@ FAMILIES = [fam(R, 1.0), fam(-R, 1.0), fam(2 * R, 0.5, 2 * 25734.0 * 0.5),
             fam(-2 * R, 0.5, 2 * 25734.0 * 0.5)]
 
 
-def waterfall(seconds=15.0, f_top=600, rate=R, period=1.0, seed=1):
+def waterfall(seconds=15.0, f_top=600, rate=R, period=1.0, seed=1, phi=0.0):
     """K frames every 0.2 s on absolute UTC from U0, N(0,1) dB noise, and a
-    sweep at +12 dB in bin f_top + r*(u mod P)/bin (off-screen bins skipped).
+    sweep at +12 dB in bin f_top + r*((u - phi) mod P)/bin (off-screen bins
+    skipped): f_top is the sweep's start bin, and it starts phi s after each
+    whole period of UTC.
 
     Each frame time carries up to ±50 ms of jitter, as radiod's spectrum polls
     do: on an exact 0.2 s grid u mod P takes only five values, every lit bin
@@ -33,7 +35,7 @@ def waterfall(seconds=15.0, f_top=600, rate=R, period=1.0, seed=1):
     u[0] = U0
     p = rng.normal(0.0, 1.0, (len(u), N))
     if rate is not None:
-        b = np.rint(f_top + rate * np.mod(u, period) / BIN_HZ).astype(int)
+        b = np.rint(f_top + rate * np.mod(u - phi, period) / BIN_HZ).astype(int)
         for k, i in enumerate(b):
             if 0 <= i < N:
                 p[k, i] += 12.0
@@ -129,15 +131,52 @@ def test_families_group_by_ten_percent_and_drop_long_periods():
     assert pos.key == "51234@0.5"
 
 
+def _phase_err(phase, phi, period):
+    """Circular distance between a phase_s and the phase a sweep starting phi
+    after each whole period gives: the peak sits (-phi) mod P into its sweep."""
+    d = np.mod(phase - np.mod(-phi, period), period)
+    return min(d, period - d)
+
+
 def test_arrival_phase_from_top_frequency():
-    p, u = waterfall()
-    pk = run(p, u)[0]
+    # The sweep starts 0.3 s after each whole second at bin 1000 (its top,
+    # since it falls): the phase must say so, from the true band edge.
     bw = 25734.0
-    sweep_hi = pk.freq_hz - 0.3 * R      # 0.3 s into its sweep at each whole second
-    phase, sigma = arrival_phase(pk, sweep_hi - bw)
+    p, u = waterfall(f_top=1000, phi=0.3)
+    (pk,) = run(p, u)
+    sweep_lo = F0 + 1000 * BIN_HZ - bw
+    phase, sigma = arrival_phase(pk, sweep_lo)
     assert sigma == BIN_HZ / abs(R) == 150 / 25734
-    assert abs(phase - 0.3) <= sigma
+    assert _phase_err(phase, 0.3, 1.0) <= 2 * sigma
     assert arrival_phase(pk, None) == (None, sigma)
+
+
+PHIS = (0.0, 0.1, 0.3, 0.45, 0.7)
+
+
+def test_a_late_one_second_sweep_folds_to_one_peak_at_its_period():
+    # A sweep starting phi after each whole second splits the 1 s fold into
+    # two stacks one sweep width apart (fractions 1 - phi and phi).  Either
+    # way exactly one peak reports, at 1 s, and its phase recovers phi.
+    bw = 25734.0
+    for phi in PHIS:
+        for seed in (1, 2):
+            p, u = waterfall(f_top=1000, phi=phi, seed=seed)
+            out = run(p, u)
+            assert [pk.family.key for pk in out] == ["-25734@1"], (phi, seed, out)
+            phase, sigma = arrival_phase(out[0], F0 + 1000 * BIN_HZ - bw)
+            assert _phase_err(phase, phi, 1.0) <= 2 * sigma, (phi, seed, phase)
+
+
+def test_a_late_half_second_sweep_folds_to_one_peak_at_its_period():
+    bw = 25734.0
+    for phi in PHIS:
+        for seed in (1, 2):
+            p, u = waterfall(f_top=1000, rate=2 * R, period=0.5, phi=phi, seed=seed)
+            out = run(p, u)
+            assert [pk.family.key for pk in out] == ["-51468@0.5"], (phi, seed, out)
+            phase, sigma = arrival_phase(out[0], F0 + 1000 * BIN_HZ - bw)
+            assert _phase_err(phase, phi, 0.5) <= 2 * sigma, (phi, seed, phase)
 
 
 def test_short_period_sweep_reports_no_long_period_phantom():
