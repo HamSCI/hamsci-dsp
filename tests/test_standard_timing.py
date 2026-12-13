@@ -26,8 +26,10 @@ def test_t6_with_chain_delay_record():
 
 
 def test_t6_without_record_uses_placeholder():
+    # 100 ns until a site measures its chain: a station on the 200 ns default
+    # knows d_mod only to "under 200 ns" and subtracts no antenna run (12-13).
     d = st(chain_delay_sigma_ns=None)
-    ub = math.sqrt(5.0**2 + (150 / math.sqrt(3))**2)
+    ub = math.sqrt(100.0**2 + (150 / math.sqrt(3))**2)
     assert d["time_floor_source"] == "placeholder"
     assert d["time_uncertainty_ns"] == round(2 * math.sqrt(40**2 + ub**2))
 

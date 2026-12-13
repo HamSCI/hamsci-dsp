@@ -223,7 +223,7 @@ _TIER_METHOD = {
 #: here: its floor comes from the chain-delay record (see _t6_floor_ns).
 _TIER_FLOOR_NS = {"T5": 500_000.0, "T4": 1_000_000.0, "T3": 1_000_000.0, "T2": 25_000_000.0}
 _T6_BIAS_NS = 150.0 / math.sqrt(3.0)   # the ±150 ns sub-sample edge bias, uniform
-_T6_PLACEHOLDER_CHAIN_NS = 5.0
+_T6_PLACEHOLDER_CHAIN_NS = 100.0   # until a site measures d_mod and its antenna run
 _FREQUENCY_SOURCE = {"A1": "GNSS", "A0": "INTERNAL_OSCILLATOR"}
 _PROVENANCE = ("observed", "attested", "assumed")
 
