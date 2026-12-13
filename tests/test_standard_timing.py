@@ -1,0 +1,80 @@
+"""standard_timing(): the nine standard timing fields beside the T/A labels.
+
+Spec: hf-timestd docs/superpowers/specs/2026-12-13-standard-timing-fields-design.md."""
+import math
+
+from hamsci_dsp.timing import standard_timing, STANDARD_TIMING_KEYS
+
+
+def st(**kw):
+    base = dict(t_level="T6", a_level="A1", a_level_provenance="observed", sigma_ns=40)
+    base.update(kw)
+    return standard_timing(**base)
+
+
+def test_every_key_always_present():
+    assert set(st(t_level=None)) == set(STANDARD_TIMING_KEYS) and len(STANDARD_TIMING_KEYS) == 9
+
+
+def test_t6_with_chain_delay_record():
+    d = st(chain_delay_sigma_ns=12.0)
+    ub = math.sqrt(12.0**2 + (150 / math.sqrt(3))**2)
+    assert d["time_uncertainty_ns"] == round(2 * math.sqrt(40**2 + ub**2))
+    assert (d["time_source"], d["clock_state"], d["time_method"], d["time_floor_source"]) == \
+        ("GNSS", "locked", "hamsci:injected-pulse-calibration", "chain-delay")
+    assert d["time_coverage_factor"] == 2
+
+
+def test_t6_without_record_uses_placeholder():
+    d = st(chain_delay_sigma_ns=None)
+    ub = math.sqrt(5.0**2 + (150 / math.sqrt(3))**2)
+    assert d["time_floor_source"] == "placeholder"
+    assert d["time_uncertainty_ns"] == round(2 * math.sqrt(40**2 + ub**2))
+
+
+def test_t5_t4_t3_t2_t0_rows():
+    assert (st(t_level="T5", sigma_ns=0)["time_uncertainty_ns"], st(t_level="T5")["time_method"]) == (1_000_000, "hamsci:host-pps")
+    t4 = st(t_level="T4", sigma_ns=0)
+    assert (t4["time_source"], t4["time_method"], t4["time_uncertainty_ns"]) == ("GNSS", "hamsci:ntp-lan-stratum1", 2_000_000)
+    assert st(t_level="T4", t4_ptp=True)["time_method"] == "hamsci:ptp-lan"
+    t3 = st(t_level="T3", sigma_ns=0)
+    assert (t3["time_source"], t3["time_method"], t3["time_uncertainty_ns"]) == ("TERRESTRIAL_RADIO", "hamsci:broadcast-time-signal", 2_000_000)
+    t2 = st(t_level="T2", sigma_ns=0)
+    assert (t2["time_source"], t2["time_method"], t2["time_uncertainty_ns"]) == ("NTP", "hamsci:ntp-internet", 50_000_000)
+    t0 = st(t_level="T0")
+    assert (t0["time_source"], t0["clock_state"], t0["time_method"], t0["time_uncertainty_ns"], t0["time_floor_source"]) == \
+        ("INTERNAL_OSCILLATOR", "free-run", "hamsci:none", None, None)
+    assert all(st(t_level=t)["time_floor_source"] == "method" for t in ("T5", "T4", "T3", "T2"))
+
+
+def test_t1_coasts_on_its_origin_and_grows():
+    d = st(t_level="T1", sigma_ns=0, coasting_from="T4", coast_s=100.0, holdover_rate_ppm=2.0)
+    assert (d["time_source"], d["clock_state"], d["time_method"], d["time_floor_source"]) == \
+        ("GNSS", "holdover", "hamsci:ntp-lan-stratum1", "method")
+    assert d["time_uncertainty_ns"] == round(2 * (1_000_000 + 2.0e-6 * 100.0 * 1e9))
+
+
+def test_t1_with_no_origin_claims_nothing():
+    d = st(t_level="T1", coasting_from=None)
+    assert (d["time_source"], d["clock_state"], d["time_method"], d["time_uncertainty_ns"]) == ("OTHER", "holdover", None, None)
+
+
+def test_no_tier_publishes_null_uncertainty():
+    d = st(t_level=None)
+    assert d["time_uncertainty_ns"] is None and d["time_source"] is None and d["clock_state"] is None
+
+
+def test_sigma_null_with_a_tier_uses_the_floor_alone():
+    assert st(t_level="T2", sigma_ns=None)["time_uncertainty_ns"] == 50_000_000
+
+
+def test_frequency_fields():
+    assert st(a_level="A1")["frequency_source"] == "GNSS"
+    assert st(a_level="A0")["frequency_source"] == "INTERNAL_OSCILLATOR"
+    assert st(a_level="unknown")["frequency_source"] is None and st(a_level=None)["frequency_source"] is None
+    assert st(a_level_provenance="attested")["frequency_provenance"] == "attested"
+    assert st(a_level_provenance="guessed")["frequency_provenance"] is None
+
+
+def test_traceability_ref_passes_through():
+    assert st()["traceability_ref"] is None and st(traceability_ref="sf:AC0G-B4")["traceability_ref"] == "sf:AC0G-B4"

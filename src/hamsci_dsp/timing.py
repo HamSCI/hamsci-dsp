@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -56,6 +57,10 @@ class AuthoritySnapshot:
     #: None on producers older than that.  A sysclock-origin TimeMap bounds
     #: its u_epoch_ns by it (hamsci_dsp.timing_map.sysclock_map).
     host_clock: Optional[dict] = None
+    #: The nine standard timing fields (additive v1 keys, 2026-12-13), keyed
+    #: as STANDARD_TIMING_KEYS.  None on producers older than that, which
+    #: publish no ``time_coverage_factor``.
+    standard: Optional[dict] = None
 
     @property
     def offset_usable(self) -> bool:
@@ -170,10 +175,126 @@ class AuthorityReader:
                     dict(data["host_clock"])
                     if isinstance(data.get("host_clock"), dict) else None
                 ),
+                standard=(
+                    {k: data.get(k) for k in STANDARD_TIMING_KEYS}
+                    if "time_coverage_factor" in data else None
+                ),
             )
         except (KeyError, TypeError, ValueError) as e:
             logger.debug("authority.json field error: %s", e)
             return None
+
+
+# ── Standard timing fields (option A, migration step 2; 2026-12-13) ──
+#
+# The T/A labels say which rung of our ladder a station stands on.  Someone
+# outside the project needs the same facts in words the timing world already
+# uses: how far off the time could be (an expanded uncertainty U at k = 2, GUM
+# style), what the time came from, whether the clock follows its source now or
+# coasts, and how we know the frequency reference.  standard_timing() derives
+# those nine fields from the labels and a few inputs the labels lack.  Spec:
+# hf-timestd docs/superpowers/specs/2026-12-13-standard-timing-fields-design.md.
+
+STANDARD_TIMING_KEYS = (
+    "time_uncertainty_ns",
+    "time_coverage_factor",
+    "time_source",
+    "clock_state",
+    "time_method",
+    "frequency_source",
+    "frequency_provenance",
+    "time_floor_source",
+    "traceability_ref",
+)
+
+_TIER_SOURCE = {
+    "T6": "GNSS", "T5": "GNSS", "T4": "GNSS",
+    "T3": "TERRESTRIAL_RADIO", "T2": "NTP", "T0": "INTERNAL_OSCILLATOR",
+}
+_TIER_METHOD = {
+    "T6": "hamsci:injected-pulse-calibration",
+    "T5": "hamsci:host-pps",
+    "T4": "hamsci:ntp-lan-stratum1",
+    "T3": "hamsci:broadcast-time-signal",
+    "T2": "hamsci:ntp-internet",
+    "T0": "hamsci:none",
+}
+#: Type B floor u_B per tier, as a standard uncertainty in ns.  T6 has none
+#: here: its floor comes from the chain-delay record (see _t6_floor_ns).
+_TIER_FLOOR_NS = {"T5": 500_000.0, "T4": 1_000_000.0, "T3": 1_000_000.0, "T2": 25_000_000.0}
+_T6_BIAS_NS = 150.0 / math.sqrt(3.0)   # the ±150 ns sub-sample edge bias, uniform
+_T6_PLACEHOLDER_CHAIN_NS = 5.0
+_FREQUENCY_SOURCE = {"A1": "GNSS", "A0": "INTERNAL_OSCILLATOR"}
+_PROVENANCE = ("observed", "attested", "assumed")
+
+
+def _floor(tier: str, t4_ptp: bool, chain_delay_sigma_ns: Optional[float]):
+    """(method, u_B ns, floor source) for a tier that stands on a source."""
+    if tier == "T6":
+        placeholder = chain_delay_sigma_ns is None
+        u_chain = _T6_PLACEHOLDER_CHAIN_NS if placeholder else float(chain_delay_sigma_ns)
+        return (_TIER_METHOD["T6"], math.hypot(u_chain, _T6_BIAS_NS),
+                "placeholder" if placeholder else "chain-delay")
+    method = "hamsci:ptp-lan" if (tier == "T4" and t4_ptp) else _TIER_METHOD[tier]
+    return method, _TIER_FLOOR_NS[tier], "method"
+
+
+def standard_timing(
+    *,
+    t_level: Optional[str],
+    a_level: Optional[str],
+    a_level_provenance: Optional[str],
+    sigma_ns: Optional[float],
+    t4_ptp: bool = False,
+    chain_delay_sigma_ns: Optional[float] = None,
+    coasting_from: Optional[str] = None,
+    coast_s: float = 0.0,
+    holdover_rate_ppm: float = 0.0,
+    traceability_ref: Optional[str] = None,
+) -> dict:
+    """The nine standard timing fields for one authority tick.
+
+    Always returns every key of STANDARD_TIMING_KEYS.  U = 2 * u_c, with
+    u_c = sqrt(u_A**2 + u_B**2), u_A the tier's ``sigma_ns`` (0 when null)
+    and u_B the tier's Type B floor; integer ns, rounded half up.  With no
+    adjudicated tier, U is null, never a number.  T1 (holdover) borrows its
+    source, method and floor from ``coasting_from``, the last tier held
+    above it, and its floor grows by ``holdover_rate_ppm`` over ``coast_s``.
+    """
+    out = dict.fromkeys(STANDARD_TIMING_KEYS)
+    out["time_coverage_factor"] = 2
+    out["frequency_source"] = _FREQUENCY_SOURCE.get(a_level) if a_level else None
+    out["frequency_provenance"] = (
+        a_level_provenance if a_level_provenance in _PROVENANCE else None)
+    out["traceability_ref"] = traceability_ref
+
+    if t_level == "T0":
+        out.update(time_source=_TIER_SOURCE["T0"], clock_state="free-run",
+                   time_method=_TIER_METHOD["T0"])
+        return out
+    if t_level == "T1":
+        out["clock_state"] = "holdover"
+        if coasting_from not in _TIER_FLOOR_NS and coasting_from != "T6":
+            out["time_source"] = "OTHER"
+            return out
+        tier = coasting_from
+        method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns)
+        u_b += max(0.0, float(holdover_rate_ppm)) * 1e-6 * max(0.0, float(coast_s)) * 1e9
+    elif t_level == "T6" or t_level in _TIER_FLOOR_NS:
+        tier = t_level
+        out["clock_state"] = "locked"
+        method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns)
+    else:
+        return out   # no adjudicated tier (or one this function does not know)
+
+    u_a = float(sigma_ns) if sigma_ns is not None else 0.0
+    out.update(
+        time_source=_TIER_SOURCE[tier],
+        time_method=method,
+        time_floor_source=floor_source,
+        time_uncertainty_ns=int(math.floor(2.0 * math.hypot(u_a, u_b) + 0.5)),
+    )
+    return out
 
 
 def standalone_timing_authority(

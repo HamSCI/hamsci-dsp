@@ -572,3 +572,28 @@ def test_stale_bound_compares_after_the_authority_offset():
         now_fn=lambda: 1_700_000_000.0, max_stale_seconds=2.0,
     )
     assert a is not None and abs(a.utc - 1_700_000_003.5) < 1e-9
+
+
+# ── standard timing fields (additive v1 keys, 2026-12-13) ──
+
+_STANDARD_NINE = {
+    "time_uncertainty_ns": 180, "time_coverage_factor": 2, "time_source": "GNSS",
+    "clock_state": "locked", "time_method": "hamsci:injected-pulse-calibration",
+    "frequency_source": "GNSS", "frequency_provenance": "observed",
+    "time_floor_source": "chain-delay", "traceability_ref": None,
+}
+
+
+def test_standard_fields_read_back(tmp_path):
+    from hamsci_dsp.timing import AuthorityReader
+    p = _write(tmp_path, _fresh_payload(**_STANDARD_NINE))
+    snap = AuthorityReader(path=p, now_fn=lambda: _NOW).read()
+    assert snap.standard == _STANDARD_NINE
+
+
+def test_older_file_without_standard_fields_reads_as_before(tmp_path):
+    from hamsci_dsp.timing import AuthorityReader
+    p = _write(tmp_path, _fresh_payload())
+    snap = AuthorityReader(path=p, now_fn=lambda: _NOW).read()
+    assert snap.standard is None
+    assert (snap.t_level_active, snap.sigma_ns, snap.a_level) == ("T3", 2000, "A1")
