@@ -228,13 +228,15 @@ _FREQUENCY_SOURCE = {"A1": "GNSS", "A0": "INTERNAL_OSCILLATOR"}
 _PROVENANCE = ("observed", "attested", "assumed")
 
 
-def _floor(tier: str, t4_ptp: bool, chain_delay_sigma_ns: Optional[float]):
+def _floor(tier: str, t4_ptp: bool, chain_delay_sigma_ns: Optional[float],
+           chain_delay_source: str = "measured"):
     """(method, u_B ns, floor source) for a tier that stands on a source."""
     if tier == "T6":
         placeholder = chain_delay_sigma_ns is None
         u_chain = _T6_PLACEHOLDER_CHAIN_NS if placeholder else float(chain_delay_sigma_ns)
         return (_TIER_METHOD["T6"], math.hypot(u_chain, _T6_BIAS_NS),
-                "placeholder" if placeholder else "chain-delay")
+                "placeholder" if placeholder else
+                ("chain-model" if chain_delay_source == "model" else "chain-delay"))
     method = "hamsci:ptp-lan" if (tier == "T4" and t4_ptp) else _TIER_METHOD[tier]
     return method, _TIER_FLOOR_NS[tier], "method"
 
@@ -247,6 +249,7 @@ def standard_timing(
     sigma_ns: Optional[float],
     t4_ptp: bool = False,
     chain_delay_sigma_ns: Optional[float] = None,
+    chain_delay_source: str = "measured",
     coasting_from: Optional[str] = None,
     coast_s: float = 0.0,
     holdover_rate_ppm: float = 0.0,
@@ -260,6 +263,9 @@ def standard_timing(
     adjudicated tier, U is null, never a number.  T1 (holdover) borrows its
     source, method and floor from ``coasting_from``, the last tier held
     above it, and its floor grows by ``holdover_rate_ppm`` over ``coast_s``.
+    ``chain_delay_source`` says how the T6 chain was found: ``"measured"`` on
+    the station's own parts (floor source ``chain-delay``) or ``"model"``, from
+    typical values plus its reported cables (``chain-model``).
     """
     out = dict.fromkeys(STANDARD_TIMING_KEYS)
     out["time_coverage_factor"] = 2
@@ -278,12 +284,12 @@ def standard_timing(
             out["time_source"] = "OTHER"
             return out
         tier = coasting_from
-        method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns)
+        method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns, chain_delay_source)
         u_b += max(0.0, float(holdover_rate_ppm)) * 1e-6 * max(0.0, float(coast_s)) * 1e9
     elif t_level == "T6" or t_level in _TIER_FLOOR_NS:
         tier = t_level
         out["clock_state"] = "locked"
-        method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns)
+        method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns, chain_delay_source)
     else:
         return out   # no adjudicated tier (or one this function does not know)
 

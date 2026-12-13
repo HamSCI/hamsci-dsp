@@ -80,3 +80,15 @@ def test_frequency_fields():
 
 def test_traceability_ref_passes_through():
     assert st()["traceability_ref"] is None and st(traceability_ref="sf:AC0G-B4")["traceability_ref"] == "sf:AC0G-B4"
+
+
+def test_a_modelled_chain_says_chain_model():
+    """A station whose chain comes from typical values plus its reported
+    cables says so, apart from one measured on its own parts (12-13)."""
+    d = st(chain_delay_sigma_ns=15.0, chain_delay_source="model")
+    ub = math.sqrt(15.0**2 + (150 / math.sqrt(3))**2)
+    assert d["time_floor_source"] == "chain-model"
+    assert d["time_uncertainty_ns"] == round(2 * math.sqrt(40**2 + ub**2))
+    assert st(chain_delay_sigma_ns=15.0)["time_floor_source"] == "chain-delay"
+    assert st(chain_delay_sigma_ns=15.0, chain_delay_source="measured")["time_floor_source"] == "chain-delay"
+    assert st(chain_delay_sigma_ns=None, chain_delay_source="model")["time_floor_source"] == "placeholder"
