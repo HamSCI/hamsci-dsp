@@ -92,3 +92,29 @@ def test_a_modelled_chain_says_chain_model():
     assert st(chain_delay_sigma_ns=15.0)["time_floor_source"] == "chain-delay"
     assert st(chain_delay_sigma_ns=15.0, chain_delay_source="measured")["time_floor_source"] == "chain-delay"
     assert st(chain_delay_sigma_ns=None, chain_delay_source="model")["time_floor_source"] == "placeholder"
+
+
+# --- deferred review fixes (12-14) -------------------------------------------
+
+def test_a_non_finite_sigma_keeps_the_fields_and_claims_no_u():
+    """A NaN (or infinite, or negative) sigma is no measurement.  The function
+    used to raise on it (math.floor(nan)), and the authority manager's guard
+    then dropped all nine fields.  Now every field but U stands, and U is null:
+    an unknown u_A gives no number, never the floor alone."""
+    for bad in (float("nan"), float("inf"), -1.0):
+        d = st(sigma_ns=bad)
+        assert set(d) == set(STANDARD_TIMING_KEYS)
+        assert d["time_uncertainty_ns"] is None, bad
+        assert (d["time_source"], d["clock_state"], d["time_method"]) == (
+            "GNSS", "locked", "hamsci:injected-pulse-calibration")
+        assert d["time_floor_source"] == "placeholder"
+    t1 = st(t_level="T1", coasting_from="T4", sigma_ns=float("nan"), coast_s=60.0,
+            holdover_rate_ppm=0.01)
+    assert (t1["clock_state"], t1["time_method"], t1["time_uncertainty_ns"]) == (
+        "holdover", "hamsci:ntp-lan-stratum1", None)
+
+
+def test_a_non_finite_coast_claims_no_u():
+    d = st(t_level="T1", coasting_from="T4", sigma_ns=None, coast_s=float("nan"),
+           holdover_rate_ppm=0.01)
+    assert d["clock_state"] == "holdover" and d["time_uncertainty_ns"] is None

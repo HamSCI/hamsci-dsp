@@ -260,7 +260,8 @@ def standard_timing(
     Always returns every key of STANDARD_TIMING_KEYS.  U = 2 * u_c, with
     u_c = sqrt(u_A**2 + u_B**2), u_A the tier's ``sigma_ns`` (0 when null)
     and u_B the tier's Type B floor; integer ns, rounded half up.  With no
-    adjudicated tier, U is null, never a number.  T1 (holdover) borrows its
+    adjudicated tier, U is null, never a number; so too with a ``sigma_ns``
+    that is NaN, infinite or negative, or a ``coast_s`` that is not finite.  T1 (holdover) borrows its
     source, method and floor from ``coasting_from``, the last tier held
     above it, and its floor grows by ``holdover_rate_ppm`` over ``coast_s``.
     ``chain_delay_source`` says how the T6 chain was found: ``"measured"`` on
@@ -285,7 +286,10 @@ def standard_timing(
             return out
         tier = coasting_from
         method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns, chain_delay_source)
-        u_b += max(0.0, float(holdover_rate_ppm)) * 1e-6 * max(0.0, float(coast_s)) * 1e9
+        # max() hides a NaN (max(0.0, nan) is 0.0), so test it first: a coast
+        # of unknown length grows the floor by an unknown amount.
+        growth = float(holdover_rate_ppm) * 1e-6 * float(coast_s) * 1e9
+        u_b = u_b + max(0.0, growth) if math.isfinite(growth) else math.nan
     elif t_level == "T6" or t_level in _TIER_FLOOR_NS:
         tier = t_level
         out["clock_state"] = "locked"
@@ -293,12 +297,18 @@ def standard_timing(
     else:
         return out   # no adjudicated tier (or one this function does not know)
 
+    # A sigma that is NaN, infinite or negative measures nothing.  It must
+    # not cost the other fields (math.floor(nan) raised, and the caller's
+    # guard then dropped all nine), nor shrink to 0, which would claim the
+    # floor alone: U is unknown, so it is null.
     u_a = float(sigma_ns) if sigma_ns is not None else 0.0
+    u_c = math.hypot(u_a, u_b) if u_a >= 0.0 else math.nan
     out.update(
         time_source=_TIER_SOURCE[tier],
         time_method=method,
         time_floor_source=floor_source,
-        time_uncertainty_ns=int(math.floor(2.0 * math.hypot(u_a, u_b) + 0.5)),
+        time_uncertainty_ns=(int(math.floor(2.0 * u_c + 0.5))
+                             if math.isfinite(u_c) else None),
     )
     return out
 
