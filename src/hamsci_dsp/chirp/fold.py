@@ -230,7 +230,7 @@ def fold_dwell(power_db: np.ndarray, u_s: np.ndarray, *, f0_hz: float, bin_hz: f
     z = whiten(q)
     n = z.shape[1]
     # A frame's sweep: how far a sweep moves between two frames, in bins.  The
-    # halves of a split sweep land up to this far off the nominal width apart.
+    # halves of a split sweep land up to this far short of the nominal width.
     frame_s = float(np.median(np.diff(u))) if len(u) > 1 else 0.0
     cands: list[tuple[FoldPeak, bool]] = []
     for f in families:
@@ -307,19 +307,26 @@ def _is_wrap(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int,
              frame_s: float = 0.0) -> bool:
     """Whether weaker peak ``c`` is the other half of stronger peak ``k``'s
     split sweep: the same period, the same sign and rate within 10 %, and
-    round(|r|·P/bin) bins away (mod N), within ±3 bins plus one frame's sweep
-    (round(|r|·frame_s/bin)).  A sweep that starts part-way into its period
-    stacks in two places about one sweep width apart; on real frames the
-    split falls between frames, so the gap is off by up to a frame's sweep
-    (SIGMA 11-19: 168 bins against 172, frames 0.15 s apart)."""
+    from one frame's sweep (round(|r|·frame_s/bin)) short of the sweep width
+    w = round(|r|·P/bin) to w itself, ±3 bins, either way round the circle
+    (mod N).  A sweep that starts part-way into its period stacks in two
+    places about one sweep width apart; on real frames the split falls
+    between frames, so the halves land short of w, by up to a frame's sweep
+    (SIGMA 11-19: 168 bins against 172, frames 0.15 s apart), never long.
+
+    Blind zone: a real weaker transmitter of the same family that sits in
+    that window drops as a split half.  At -25734@1, 150 Hz bins and 0.15 s
+    frames the window spans 143-175 bins, 21.5-26.3 kHz from the stronger
+    peak.  A symmetric window (w ± 29) would widen it to 30.1 kHz."""
     rk, rc = k.family.rate_hz_s, c.family.rate_hz_s
     if (abs(c.family.period_s - k.family.period_s) > 1e-9 or rk * rc <= 0
             or abs(rc - rk) > GROUP_FRAC * abs(rk)):
         return False
     w = int(round(abs(rk) * k.family.period_s / bin_hz))
-    tol = SCORE_HALF_WIDTH + int(round(abs(rk) * max(frame_s, 0.0) / bin_hz))
+    short = int(round(abs(rk) * max(frame_s, 0.0) / bin_hz))
+    lo, hi = w - short - SCORE_HALF_WIDTH, w + SCORE_HALF_WIDTH
     d = (c.bin - k.bin) % n_bins
-    return min(abs(d - w), abs(n_bins - d - w)) <= tol
+    return lo <= d <= hi or lo <= n_bins - d <= hi
 
 
 def _is_alias(c: FoldPeak, k: FoldPeak, bin_hz: float, n_bins: int) -> bool:

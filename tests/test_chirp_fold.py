@@ -225,3 +225,43 @@ def test_opposite_sign_sweeper_far_away_still_nominates():
     keys = sorted((pk.family.key, pk.bin) for pk in out)
     assert [k for k, _ in keys] == ["-25734@1", "25734@1"]
     assert abs(dict(keys)["25734@1"] - 1600) <= 1
+
+
+def _wrap_pair(offset_bins, frame_s=0.15, k_bin=900):
+    """A stronger -25734@1 peak at k_bin and a weaker one offset_bins above
+    it; whether _is_wrap calls the weaker one the stronger's split half."""
+    from hamsci_dsp.chirp.fold import _is_wrap
+
+    def peak(b, sigma):
+        return FoldPeak(family=fam(R, 1.0), bin=b, freq_hz=F0 + b * BIN_HZ, sigma=sigma,
+                        null_ratio=5.0, period_scores={}, bin_hz=BIN_HZ)
+    return _is_wrap(peak(k_bin + offset_bins, 10.0), peak(k_bin, 20.0), BIN_HZ, N, frame_s)
+
+
+W = int(round(abs(R) * 1.0 / BIN_HZ))  # 172 bins: one -25734@1 sweep width
+
+
+def test_wrap_partner_drops_short_of_the_width_by_up_to_a_frames_sweep():
+    """SIGMA 11-19: the split falls between frames, so the halves land up to
+    one frame's sweep (26 bins at 0.15 s) short of the width: 168 against
+    172.  Either direction round the circle counts."""
+    for off in (W, W - 4, W - 26, W + 3, -(W - 4), -(W + 3)):
+        assert _wrap_pair(off), off
+
+
+def test_a_real_source_just_past_the_sweep_width_survives():
+    """A split's halves land at or short of the width, never long by more
+    than the ±3-bin score window, so a second same-family transmitter 10 or
+    25 bins past the width is real and stays."""
+    for off in (W + 10, W + 25, -(W + 10), -(W + 25)):
+        assert not _wrap_pair(off), off
+
+
+def test_the_wrap_rule_blind_zone_short_of_the_width_is_pinned():
+    """The trade-off, pinned: a real weaker same-family transmitter that sits
+    between one frame's sweep short of the width and the width itself, here
+    15 bins short (2.25 kHz), cannot be told from a split half and drops.  At
+    0.15 s frames the blind zone runs 143-175 bins (21.5-26.3 kHz) from the
+    stronger peak."""
+    assert _wrap_pair(W - 15)
+    assert _wrap_pair(-(W - 15))
