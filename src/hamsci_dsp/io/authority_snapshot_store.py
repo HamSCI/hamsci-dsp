@@ -167,6 +167,26 @@ COLUMNS = (
     # radiod re-base, so a day's rows count the re-bases.  NULL when no
     # registration summary exists, and on rows written before v3.73.
     "counter_epoch_id",
+    # The A0 coast (hf-timestd 2026-12-14; history added 2026-12-15, M3):
+    # three of the standard timing fields, so every row says how far off its
+    # time could be and whether the clock followed its source, and the coast
+    # block flattened.  A coast holds the last offset and lets U grow; without
+    # these columns its rows read as a tierless station with an offset.
+    # coast_rate_ppm is a standard uncertainty (1 sigma; U grows at 2x);
+    # coast_rate_source is measured / unmeasured / expired, and the learned
+    # time and age say which measured rate applied.  NULL outside a coast
+    # (the three standard columns: NULL on producers older than 2026-12-13).
+    "time_uncertainty_ns",
+    "clock_state",
+    "time_method",
+    "coast_from_tier",
+    "coast_since_utc",
+    "coast_elapsed_s",
+    "coast_rate_ppm",
+    "coast_rate_source",
+    "coast_rate_learned_utc",
+    "coast_rate_age_s",
+    "coast_u_at_loss_ns",
 )
 
 
@@ -198,6 +218,8 @@ _INT_COLUMNS = frozenset({
     "t6_fold_blocks_discarded",
     "t6_fold_seconds",
     "t6_fine_coarse_unverified",
+    "time_uncertainty_ns",
+    "coast_u_at_loss_ns",
 })
 _REAL_COLUMNS = frozenset({
     "host_clock_t2_ms",
@@ -218,6 +240,9 @@ _REAL_COLUMNS = frozenset({
     "if_power",
     "t6_baseband_power",
     "t6_n0",
+    "coast_elapsed_s",
+    "coast_rate_ppm",
+    "coast_rate_age_s",
 })
 
 

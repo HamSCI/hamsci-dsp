@@ -61,14 +61,35 @@ class AuthoritySnapshot:
     #: as STANDARD_TIMING_KEYS.  None on producers older than that, which
     #: publish no ``time_coverage_factor``.
     standard: Optional[dict] = None
+    #: The A0 coast block (additive v1 key, 2026-12-14): from_tier,
+    #: since_utc, elapsed_s, rate_ppm, rate_source, rate_learned_utc,
+    #: rate_age_s, u_at_loss_ns.  None when hf-timestd publishes no coast.
+    coast: Optional[dict] = None
+
+    @property
+    def coasting(self) -> bool:
+        """True iff hf-timestd declares an A0 coast: no tier, a ``coast``
+        block, ``clock_state`` holdover and the coast's time_method.  All
+        three markers must stand, so an older producer's tierless offset (or
+        a T0 station's) never reads as one."""
+        std = self.standard or {}
+        return (
+            self.t_level_active is None
+            and isinstance(self.coast, dict)
+            and std.get("clock_state") == "holdover"
+            and std.get("time_method") == A0_COAST_METHOD
+        )
 
     @property
     def offset_usable(self) -> bool:
-        """True iff the snapshot carries a concrete offset we can apply."""
-        return (
-            self.t_level_active is not None
-            and self.rtp_to_utc_offset_ns is not None
-        )
+        """True iff the snapshot carries a concrete offset we can apply: an
+        adjudicated tier's, or the held offset of an A0 coast (Michael,
+        2026-12-15, I3).  A coast's labels are uncorrected but they are the
+        station's best; its U grows, and the record blocks carry that U, so
+        a client applies them rather than falling back to its own clock."""
+        if self.rtp_to_utc_offset_ns is None:
+            return False
+        return self.t_level_active is not None or self.coasting
 
     @property
     def offset_seconds(self) -> float:
@@ -103,6 +124,7 @@ class AuthoritySnapshot:
             ),
             "client_radiod": client_radiod,
             "authority_utc_published": self.utc_published.isoformat(),
+            **_standard_block(self),
         }
 
 
@@ -179,6 +201,10 @@ class AuthorityReader:
                     {k: data.get(k) for k in STANDARD_TIMING_KEYS}
                     if "time_coverage_factor" in data else None
                 ),
+                coast=(
+                    dict(data["coast"])
+                    if isinstance(data.get("coast"), dict) else None
+                ),
             )
         except (KeyError, TypeError, ValueError) as e:
             logger.debug("authority.json field error: %s", e)
@@ -227,6 +253,59 @@ _T6_PLACEHOLDER_CHAIN_NS = 100.0   # until a site measures d_mod and its antenna
 _FREQUENCY_SOURCE = {"A1": "GNSS", "A0": "INTERNAL_OSCILLATOR"}
 _PROVENANCE = ("observed", "attested", "assumed")
 
+#: k: every published U is k times the combined standard uncertainty.
+TIME_COVERAGE_FACTOR = 2
+
+#: time_method of an A0 station coasting on its own oscillator after its last
+#: time source failed (hf-timestd, 2026-12-14).  No T-level names the state.
+A0_COAST_METHOD = "hamsci:internal-oscillator-coast"
+
+
+def holdover_growth_ns(rate_ppm: float, coast_s: float) -> float:
+    """The standard uncertainty (1 sigma) a coast adds, in ns.
+
+    One convention for every coast (Michael, 2026-12-15, M1): a drift rate is
+    a standard uncertainty, so a coast of ``coast_s`` seconds at ``rate_ppm``
+    adds rate x time to u, and U (= k x u) grows at k x rate: 2 ppm gives
+    7.2 ms of u and 14.4 ms of U an hour.  T1 adds this to its floor; the A0
+    coast adds k times it to the U it held at loss (coast_uncertainty_ns).
+    A rate or length that is NaN or infinite gives NaN (U unknown); a
+    negative length gives 0, since a coast never shrinks U.
+    """
+    # max() hides a NaN (max(0.0, nan) is 0.0), so test it first.
+    growth = float(rate_ppm) * 1e-6 * float(coast_s) * 1e9
+    return max(0.0, growth) if math.isfinite(growth) else math.nan
+
+
+def coast_uncertainty_ns(u_last_ns: Optional[float], *segments) -> Optional[int]:
+    """U of an A0 coast: the U it held at loss plus k x the standard growth
+    of each ``(rate_ppm, seconds)`` segment, integer ns rounded half up.  A
+    coast whose rate changes part way (a measured rate that expires) passes
+    one segment per rate.  None when U at loss is unknown or any segment's
+    growth is (holdover_growth_ns gives NaN)."""
+    if u_last_ns is None or isinstance(u_last_ns, bool):
+        return None
+    try:
+        u = float(u_last_ns)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(u):
+        return None
+    for rate_ppm, seconds in segments:
+        u += TIME_COVERAGE_FACTOR * holdover_growth_ns(rate_ppm, seconds)
+    return int(math.floor(u + 0.5)) if math.isfinite(u) else None
+
+
+def _standard_block(snap) -> dict:
+    """The nine standard fields and the coast block for a record block, from
+    a snapshot (all None on a producer that publishes none)."""
+    std = getattr(snap, "standard", None)
+    std = std if isinstance(std, dict) else {}
+    coast = getattr(snap, "coast", None)
+    out = {k: std.get(k) for k in STANDARD_TIMING_KEYS}
+    out["coast"] = dict(coast) if isinstance(coast, dict) else None
+    return out
+
 
 def _floor(tier: str, t4_ptp: bool, chain_delay_sigma_ns: Optional[float],
            chain_delay_source: str = "measured"):
@@ -269,7 +348,7 @@ def standard_timing(
     typical values plus its reported cables (``chain-model``).
     """
     out = dict.fromkeys(STANDARD_TIMING_KEYS)
-    out["time_coverage_factor"] = 2
+    out["time_coverage_factor"] = TIME_COVERAGE_FACTOR
     out["frequency_source"] = _FREQUENCY_SOURCE.get(a_level) if a_level else None
     out["frequency_provenance"] = (
         a_level_provenance if a_level_provenance in _PROVENANCE else None)
@@ -286,10 +365,10 @@ def standard_timing(
             return out
         tier = coasting_from
         method, u_b, floor_source = _floor(tier, t4_ptp, chain_delay_sigma_ns, chain_delay_source)
-        # max() hides a NaN (max(0.0, nan) is 0.0), so test it first: a coast
-        # of unknown length grows the floor by an unknown amount.
-        growth = float(holdover_rate_ppm) * 1e-6 * float(coast_s) * 1e9
-        u_b = u_b + max(0.0, growth) if math.isfinite(growth) else math.nan
+        # The shared convention (M1): the rate is a standard uncertainty, so
+        # its growth joins u_B and U = k x u_c grows at k x rate.  A coast of
+        # unknown length grows the floor by an unknown amount (NaN).
+        u_b = u_b + holdover_growth_ns(holdover_rate_ppm, coast_s)
     elif t_level == "T6" or t_level in _TIER_FLOOR_NS:
         tier = t_level
         out["clock_state"] = "locked"
@@ -307,7 +386,7 @@ def standard_timing(
         time_source=_TIER_SOURCE[tier],
         time_method=method,
         time_floor_source=floor_source,
-        time_uncertainty_ns=(int(math.floor(2.0 * u_c + 0.5))
+        time_uncertainty_ns=(int(math.floor(TIME_COVERAGE_FACTOR * u_c + 0.5))
                              if math.isfinite(u_c) else None),
     )
     return out
@@ -333,6 +412,7 @@ def standalone_timing_authority(
         "host_clock_verdict": None,
         "client_radiod": client_radiod,
         "authority_utc_published": None,
+        **_standard_block(None),
     }
 
 
@@ -491,6 +571,11 @@ class AnchorUTC:
             "authority_utc_published": (
                 published.isoformat() if isinstance(published, datetime) else None
             ),
+            # The standard fields of the snapshot that corrected the labels;
+            # during an A0 coast "tier" is None while the offset IS applied,
+            # and clock_state / time_method / coast say why (I3, 2026-12-15).
+            # U is the snapshot's at anchor time; a coast's U grows after it.
+            **_standard_block(snap),
         }
 
 

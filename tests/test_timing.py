@@ -227,6 +227,10 @@ def test_standalone_block_shape_matches():
         "source", "schema", "a_level", "t_level_active", "t_level_witnesses",
         "rtp_to_utc_offset_ns", "sigma_ns", "disagreement_flags",
         "governor_radiod", "host_clock_verdict", "client_radiod", "authority_utc_published",
+        # Additive (2026-12-15): the nine standard fields and the A0 coast block.
+        "time_uncertainty_ns", "time_coverage_factor", "time_source", "clock_state",
+        "time_method", "frequency_source", "frequency_provenance", "time_floor_source",
+        "traceability_ref", "coast",
     }
     assert set(block) == live_keys
 

@@ -138,14 +138,20 @@ This library has no operators; its "actors" are the components that import it.
 - `DSP-F-002` `[CODE]` ✅ `read()` SHALL reject snapshots whose `schema` is not in
   the supported set (`{"v1"}`) and whose `utc_published` is older than
   `freshness_sec` (default 60 s), returning `None`.
-- `DSP-F-003` `[CODE]` ✅ `AuthoritySnapshot` SHALL expose `offset_usable` (active
-  tier present AND `rtp_to_utc_offset_ns` present) and `offset_seconds`, so a
-  consumer can gate on whether a concrete offset is applicable.
+- `DSP-F-003` `[CODE]` ✅ `AuthoritySnapshot` SHALL expose `offset_usable`
+  (`rtp_to_utc_offset_ns` present AND either an active tier or an A0 coast) and
+  `offset_seconds`, so a consumer can gate on whether a concrete offset is
+  applicable.  An A0 coast (2026-12-15, Michael's I3) counts only when hf-timestd
+  declares it: no tier, a `coast` block, `clock_state = "holdover"` and
+  `time_method = "hamsci:internal-oscillator-coast"` (`AuthoritySnapshot.coasting`).
+  A stale or absent snapshot still reads as None.
 - `DSP-F-004` `[DOC]` ✅ SHALL provide `AuthoritySnapshot.to_timing_authority(client_radiod)`
   emitting the canonical timing-provenance block stamped into every client's data
   records (`source`, `schema`, `a_level`, `t_level_active`, `t_level_witnesses`,
   `rtp_to_utc_offset_ns`, `sigma_ns`, `disagreement_flags`, `governor_radiod`,
-  `client_radiod`, `authority_utc_published`).
+  `client_radiod`, `authority_utc_published`), plus the nine standard timing
+  fields and the `coast` block (additive, 2026-12-15; null on older producers).
+  `AnchorUTC.timing_authority_applied()` carries the same ten keys.
 - `DSP-F-005` `[DOC]` ✅ SHALL provide `standalone_timing_authority(client_radiod)`
   returning a **shape-identical** provenance block (`source="standalone-fallback"`,
   null offset) so a record's key is uniform whether or not the authority is present.
