@@ -726,6 +726,51 @@ def acquire_anchor_utc(
     )
 
 
+class FreshPairGate:
+    """Hold a stream's first anchor until radiod's pair is recent.
+
+    After a radiod restart the first samples can arrive before the first
+    STATUS packet with the new pair, and an anchor on the old pair is wrong by
+    the length of the outage or more (WB7ABP 2026-12-08: 859 s).  Ask
+    ``ready(channel_info)`` before the first anchor and drop the batch on
+    False.  radiod repeats the pair about twice a second, so the wait is
+    short.  If no fresh pair comes within ``grace_s`` the gate warns once and
+    lets the stream go on: a dead status listener must not silence a decoder.
+
+    Not for a client that keeps no status listener: its pair only ages.
+    """
+
+    def __init__(self, max_age_s: float = 5.0, grace_s: float = 30.0,
+                 mono_fn: Callable[[], float] = time.monotonic):
+        self.max_age_s = max_age_s
+        self.grace_s = grace_s
+        self._mono = mono_fn
+        self._since: Optional[float] = None
+        self._warned = False
+
+    def ready(self, channel_info) -> bool:
+        age_fn = getattr(channel_info, "anchor_age_s", None)
+        if not callable(age_fn):        # no radiod pair, or an older ka9q-python
+            return True
+        age = age_fn()
+        if age is not None and age <= self.max_age_s:
+            self._since, self._warned = None, False
+            return True
+        now = self._mono()
+        if self._since is None:
+            self._since = now
+        if now - self._since < self.grace_s:
+            return False
+        if not self._warned:
+            self._warned = True
+            logger.warning(
+                "no fresh GPS_TIME/RTP_TIMESNAP pair from radiod in %.0f s "
+                "(the one held is %s); anchoring on it, so these labels may be "
+                "wrong", self.grace_s,
+                "of unknown age" if age is None else f"{age:.0f} s old")
+        return True
+
+
 def applied_state_for_anchors(
     anchors: Iterable[Optional[AnchorUTC]],
     client_radiod: Optional[str],
