@@ -578,6 +578,57 @@ def test_stale_bound_compares_after_the_authority_offset():
     assert a is not None and abs(a.utc - 1_700_000_003.5) < 1e-9
 
 
+# ── pair age: refuse by when the pair ARRIVED, with no host wall clock ──
+# max_stale_seconds compares the result with time.time(), so a wrong host
+# clock refuses a sound pair, and a short radiod restart hides inside the
+# bound.  max_pair_age_s reads ChannelInfo.anchor_age_s() (ka9q-python), which
+# is monotonic.
+
+class _Aged:
+    def __init__(self, age):
+        self.age = age
+
+    def anchor_age_s(self):
+        return self.age
+
+
+def _first_anchor(ci, now=1_700_000_000.0, **kw):
+    return acquire_anchor_utc(
+        first_rtp=12345, channel_info=ci,
+        rtp_to_utc=_rtp_to_utc_at(1_700_000_000.4), snapshot=None,
+        now_fn=lambda: now, **kw)
+
+
+def test_a_pair_past_the_age_bound_is_not_ready():
+    assert _first_anchor(_Aged(30.0), max_pair_age_s=5.0) is None
+
+
+def test_a_recent_pair_is_pinned_whatever_the_host_clock_says():
+    a = _first_anchor(_Aged(0.4), max_pair_age_s=5.0)
+    assert a is not None and a.rtp_referenced and a.utc == 1_700_000_000.4
+    a = _first_anchor(_Aged(0.4), max_pair_age_s=5.0, now=1_600_000_000.0)
+    assert a is not None and a.utc == 1_700_000_000.4
+
+
+def test_an_unknown_age_is_not_ready():
+    assert _first_anchor(_Aged(None), max_pair_age_s=5.0) is None
+    assert _first_anchor(object(), max_pair_age_s=5.0) is None     # older ka9q-python
+
+
+def test_age_is_unchecked_by_default():
+    assert _first_anchor(_Aged(859.0)) is not None
+
+
+def test_age_never_applies_to_a_re_pin_with_a_hint():
+    a = _first_anchor(_Aged(859.0), max_pair_age_s=5.0, anchor_hint_utc=1_700_000_000.0)
+    assert a is not None and a.rtp_referenced
+
+
+def test_no_channel_info_still_falls_back_to_the_wall_clock():
+    a = _first_anchor(None, max_pair_age_s=5.0)
+    assert a is not None and not a.rtp_referenced
+
+
 # ── standard timing fields (additive v1 keys, 2026-12-13) ──
 
 _STANDARD_NINE = {

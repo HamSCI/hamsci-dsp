@@ -591,6 +591,7 @@ def acquire_anchor_utc(
     now_fn: Optional[Callable[[], float]] = None,
     anchor_hint_utc: Optional[float] = None,
     max_stale_seconds: Optional[float] = None,
+    max_pair_age_s: Optional[float] = None,
 ) -> Optional[AnchorUTC]:
     """Pin one RTP timestamp to UTC — the canonical anchor every sigmond
     slot/frame recorder establishes once at stream start.
@@ -640,6 +641,15 @@ def acquire_anchor_utc(
     landed 859 s off and wspr-recorder harvested nothing until restarted.
     Never applied to a re-pin (``anchor_hint_utc`` given), whose refreshed
     pair may legitimately move the anchor.
+
+    ``max_pair_age_s`` — the same guard without the host's wall clock, and the
+    better one where ka9q-python provides it: the first anchor is refused
+    (None, "not ready") when ``channel_info.anchor_age_s()`` says this host
+    received the pair longer ago than this, or cannot say.  Monotonic, so a
+    host clock hours wrong changes nothing.  Give it only where a status
+    listener keeps the pair fresh: radiod repeats the pair about twice a
+    second, so 5 s is generous there, and a channel_info read once at start-up
+    ages past any bound.  Never applied to a re-pin.
     """
     # Resolve at call time (not as a default arg) so ``time.time`` stays
     # patchable and an explicit now_fn still wins.
@@ -656,6 +666,19 @@ def acquire_anchor_utc(
     # snapshot carrying the published field will do.
     offset_ns = int(snapshot.rtp_to_utc_offset_ns) if usable else None
     offset_sec = offset_ns / 1_000_000_000.0 if usable else 0.0
+
+    if (max_pair_age_s is not None and anchor_hint_utc is None
+            and first_rtp is not None and channel_info is not None):
+        # Before the conversion: a pair that arrives meanwhile is only fresher.
+        age_fn = getattr(channel_info, "anchor_age_s", None)
+        age = age_fn() if callable(age_fn) else None
+        if age is None or age > max_pair_age_s:
+            logger.warning(
+                "anchor not ready: radiod's GPS_TIME/RTP_TIMESNAP pair is %s "
+                "(bound %.1f s) -- retrying on a later packet",
+                "of unknown age" if age is None else f"{age:.1f} s old",
+                max_pair_age_s)
+            return None
 
     if first_rtp is not None and channel_info is not None:
         try:
