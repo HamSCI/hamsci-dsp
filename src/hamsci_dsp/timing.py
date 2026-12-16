@@ -245,9 +245,24 @@ _TIER_METHOD = {
     "T2": "hamsci:ntp-internet",
     "T0": "hamsci:none",
 }
+#: radiod stamps a block's UTC after it has processed the block (FFT, USB,
+#: scheduling), so its labels run late by that delay.  T6 measures the delay
+#: and corrects it; T3 reads its offset from the broadcasts in the samples.
+#: T5 and T4 do neither: their labels keep the error, and U must cover it.
+#: Standard uncertainty = the rms of the delay, 19.9 ms over six stations
+#: (12-02 to 12-16 2026; station rms 11.5 to 33.3 ms).  The delay follows the
+#: machine and its load, so no one constant corrects it.  Superseded where a
+#: station applies its own last T6-measured delay off T6 (not built).
+_UNCORRECTED_LATENCY_NS = 20_000_000.0
 #: Type B floor u_B per tier, as a standard uncertainty in ns.  T6 has none
-#: here: its floor comes from the chain-delay record (see _t6_floor_ns).
-_TIER_FLOOR_NS = {"T5": 500_000.0, "T4": 1_000_000.0, "T3": 1_000_000.0, "T2": 25_000_000.0}
+#: here: its floor comes from the chain-delay record (see _floor).  T2's
+#: 25 ms, a U of 50 ms, already exceeds the delay term's 40 ms.
+_TIER_FLOOR_NS = {
+    "T5": math.hypot(500_000.0, _UNCORRECTED_LATENCY_NS),
+    "T4": math.hypot(1_000_000.0, _UNCORRECTED_LATENCY_NS),
+    "T3": 1_000_000.0,
+    "T2": 25_000_000.0,
+}
 _T6_BIAS_NS = 150.0 / math.sqrt(3.0)   # the ±150 ns sub-sample edge bias, uniform
 _T6_PLACEHOLDER_CHAIN_NS = 100.0   # until a site measures d_mod and its antenna run
 _FREQUENCY_SOURCE = {"A1": "GNSS", "A0": "INTERNAL_OSCILLATOR"}
