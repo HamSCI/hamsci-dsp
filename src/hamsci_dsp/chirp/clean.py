@@ -73,16 +73,25 @@ def _refine(p: np.ndarray, i: int) -> float:
 
 
 def clean(profile: np.ndarray, wf: Waveform, fs: float, *,
-          floor_db: float = 10.0, max_comp: int = 12):
+          floor_db: float = 10.0, max_comp: int = 12, response=None,
+          period_s: Optional[float] = None):
     """Matching pursuit with a joint amplitude refit after every new component.
 
     Greedy one-at-a-time subtraction misassigns power where ladders overlap.
     Refitting every amplitude together removes that.  Returns the components,
     strongest first and all tagged "A", and the residual profile.
+
+    A profile that covers only part of the period (a dechirped channel's delay
+    window) passes ``period_s``, the span it covers, and ``response``: a
+    function of the delay from the profile's first lag that returns one
+    noiseless arrival's profile on the same lags, with peak 1.
     """
+    if response is None:
+        def response(tau_s):
+            return _response(wf, fs, tau_s)
     p = np.asarray(profile, dtype=float)
     n = p.size
-    period = wf.period_s
+    period = wf.period_s if period_s is None else period_s
     floor = np.median(p)
     sig = p - floor
     taus: list = []
@@ -102,7 +111,7 @@ def clean(profile: np.ndarray, wf: Waveform, fs: float, *,
             blocked[i] = True            # main-lobe leftover of an existing component
             continue
         taus.append(tau)
-        cols.append(_response(wf, fs, tau))
+        cols.append(response(tau))
         A = np.stack(cols, axis=1)
         amps = np.linalg.lstsq(A, sig, rcond=None)[0]
         while (amps < 0).any():          # drop components the fit rejects

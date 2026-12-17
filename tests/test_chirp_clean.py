@@ -74,3 +74,23 @@ def test_one_arrival_leaves_one_A_and_no_rung_arrivals():
     x = _mix(WF, FS, [(0.042906, 1.0)])
     comps = tag_ladder(clean(matched_profile(x, WF, FS), WF, FS)[0], WF)
     assert [c.tag for c in comps].count("A") == 1
+
+
+def test_a_windowed_profile_with_its_own_response_gives_the_same_components():
+    """A dechirped channel holds only the lags of its delay window."""
+    truth = [(0.042906, 1.0), (0.061500, 0.3)]
+    p = matched_profile(_mix(WF, FS, truth), WF, FS)
+    i0, n = int(0.010 * FS), int(0.080 * FS)
+
+    def response(tau_s):
+        r = matched_profile(gated(WF, FS, i0 / FS + tau_s)[None, :], WF, FS)
+        return (r / r.max())[i0:i0 + n]
+
+    whole, _ = clean(p, WF, FS)
+    part, res = clean(p[i0:i0 + n], WF, FS, response=response, period_s=n / FS)
+    assert res.size == n
+    a = sorted(c.tau_s for c in tag_ladder(whole, WF) if c.tag == "A" and 0.01 < c.tau_s < 0.09)
+    b = sorted(c.tau_s + i0 / FS for c in tag_ladder(part, WF) if c.tag == "A")
+    assert len(b) >= 2
+    for tau, _a in truth:
+        assert _nearest_us(b, tau, 1.0) < 0.5 and _nearest_us(a, tau, 1.0) < 0.5
