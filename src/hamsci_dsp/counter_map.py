@@ -11,6 +11,26 @@ that every channel of one radiod run shares.
 Assumption: the RTP-to-INPUT_SAMPLES offset convention holds equally for every
 linear channel.  Task 3's live run tests that assumption.
 
+WHICH SAMPLE THE INDEX NAMES.  Not the one the A/D converter took.  radiod
+answers a status poll before it filters the next block, when RTP_TIMESNAP
+already names that next block's first sample while INPUT_SAMPLES still names
+the block just sent: the index reads one block LOW.  And the signal in a
+block's first output sample reached the converter (M-1)/2 input samples before
+the block began, because the front end's FIR (length M) runs that late.  So
+
+    A/D sample = input_index(rtp) + ilen - (M - 1) / 2        (adc_offset)
+
+17.5 ms at 129.6 MS/s with 20 ms blocks and M = 648001, measured on AC0G-SIGMA
+on 2026-12-14 (tests/test_adc_index.py models both parts).
+
+Both parts are the same for every channel of one radiod, so they cancel
+whenever two indices from this map meet: the T6 anchor file and every label
+made from it need no correction.  Only a quantity radiod keeps on the A/D
+count needs adc_offset: a sweep's start and SWEEP_EPOCH_SAMPLE.  radiod's own
+ANCHOR_RTP / ANCHOR_INPUT_SAMPLE pair reads one block above this map; never
+mix the two.  (A channel with a second filter, FILTER2, runs later still; no
+client of ours opens one.)
+
 Pure logic.  No clock reads, no I/O.  `input_epoch_gps_s` only names the radiod
 run (gps_s - input_samples / f_in); it never carries timing.
 
@@ -88,6 +108,20 @@ class CounterMap:
 
     def input_index(self, rtp: int) -> float:
         return self.input_ref + _s32((rtp & 0xFFFFFFFF) - self.rtp_ref) * self.ilen / self.olen
+
+    def adc_offset(self, fir_length: int) -> float:
+        """Input samples to add to ``input_index`` to name the A/D sample the
+        signal came in on.  ``fir_length`` is radiod's FILTER_FIR_LENGTH."""
+        if isinstance(fir_length, bool) or not isinstance(fir_length, int) or fir_length <= 0:
+            raise ValueError(f"fir_length must be a positive integer, got {fir_length!r}")
+        return self.ilen - (fir_length - 1) / 2
+
+    def pairs_status_one_block_early(self, anchor_rtp: int, anchor_input_sample: int) -> bool:
+        """True when radiod's block anchor (ANCHOR_RTP, ANCHOR_INPUT_SAMPLE)
+        sits one block above this map, as adc_offset assumes.  A radiod that
+        paired its status counters otherwise would read False: then
+        adc_offset does not apply, and no sweep should be timed from it."""
+        return self.input_index(anchor_rtp) == anchor_input_sample - self.ilen
 
     def rolled_forward(self, rtp_now: int) -> "CounterMap":
         blocks = round(_s32((rtp_now & 0xFFFFFFFF) - self.rtp_ref) / self.olen)

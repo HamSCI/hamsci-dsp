@@ -21,6 +21,7 @@ import json
 import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from typing import Optional
 
@@ -54,6 +55,29 @@ class T6Anchor:
         first, so float64 keeps sub-nanosecond precision at today's sizes."""
         delta = input_index - self.anchor_input_index
         return self.anchor_utc_ns + round(delta * 1e9 / self.input_samprate)
+
+    def utc_ns_at_adc(self, adc_sample: float, adc_offset: float) -> int:
+        """UTC nanoseconds at an A/D sample, such as radiod's SWEEP_EPOCH_SAMPLE.
+        ``adc_offset`` comes from CounterMap.adc_offset."""
+        return self.utc_ns_at(adc_sample - adc_offset)
+
+    def sweep_start_s(self, period_s: float, adc_offset: float) -> float:
+        """The SWEEP_START that makes radiod's sweep time equal UTC modulo
+        ``period_s``, so a sweep begins on the UTC second.
+
+        radiod runs sweep time t = fmod(n / f_in + start, period) on its A/D
+        count n, so ``start`` is the UTC of A/D sample 0, folded into one
+        period.  Exact arithmetic: the count passes 10**14.  The period must
+        be a whole number of nanoseconds, the fold split_arrival uses."""
+        if not (math.isfinite(period_s) and period_s > 0):
+            raise ValueError(f"period_s must be positive and finite, got {period_s!r}")
+        period_ns = round(period_s * 1e9)
+        if period_ns == 0 or abs(period_s * 1e9 - period_ns) > 1e-6 * max(1.0, period_s):
+            raise ValueError(f"period_s must be a whole number of nanoseconds, got {period_s!r}")
+        at_zero = self.anchor_utc_ns - (Fraction(self.anchor_input_index) + Fraction(adc_offset)) \
+            * 10**9 / self.input_samprate
+        start = float(at_zero % period_ns / 10**9)
+        return start if start < period_s else 0.0
 
     def same_run(self, input_epoch_gps_s: float, tol_s: float = 0.5) -> bool:
         """True when ``input_epoch_gps_s`` names the run this anchor belongs
