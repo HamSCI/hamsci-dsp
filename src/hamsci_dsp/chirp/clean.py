@@ -55,7 +55,7 @@ def matched_profile(sweeps: np.ndarray, wf: Waveform, fs: float) -> np.ndarray:
     return np.mean(np.abs(R) ** 2, axis=0)
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=64)      # whole sweeps (1 MB at 128 kS/s) keyed by an exact delay
 def _response(wf: Waveform, fs: float, tau_s: float) -> np.ndarray:
     """Normalised profile of one noiseless arrival at ``tau_s``."""
     r = matched_profile(gated(wf, fs, tau_s)[None, :], wf, fs)
