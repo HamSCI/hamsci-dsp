@@ -8,6 +8,7 @@ and reports the product, its kind, the forecast age and a sigma.
 import logging
 import os
 import re
+import threading
 from bisect import bisect_right
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -55,6 +56,7 @@ class GimStore:
     def __init__(self, ionex_dir: Optional[Path], max_age_h: float = 48.0):
         self.dir = Path(ionex_dir) if ionex_dir is not None else None
         self.max_age_h = max_age_h
+        self._lock = threading.Lock()   # guards listing, parse cache and bad set
         self._listing_mtime: Optional[int] = None
         # (rank index, day start UTC, path), best rank first, newest day first
         self._files: List[Tuple[int, datetime, Path]] = []
@@ -106,8 +108,16 @@ class GimStore:
 
     # -- lookup ---------------------------------------------------------
     def vtec(self, lat: float, lon: float, t: datetime) -> Optional[GimValue]:
+        """Best-ranked covering GIM value at (lat, lon, t); a naive ``t`` is treated as UTC.
+
+        Thread-safe: one lock covers the whole lookup.
+        """
         if self.dir is None:
             return None
+        with self._lock:
+            return self._vtec(lat, lon, t)
+
+    def _vtec(self, lat: float, lon: float, t: datetime) -> Optional[GimValue]:
         t = _utc(t)
         for rank, day, path in self._list():
             if not (day <= t <= day + timedelta(days=1)):

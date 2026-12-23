@@ -98,3 +98,73 @@ def test_new_file_seen_after_dir_change(tmp_path):
     assert s.vtec(40, -90, T357_12Z) is None
     write_day(tmp_path, "COD0OPSRAP", day=357, value=200)
     assert s.vtec(40, -90, T357_12Z) is not None
+
+
+# -- thread safety and caching contract -----------------------------------
+import os
+import threading
+from pathlib import Path
+
+from hamsci_dsp.ionosphere import gim as gim_mod
+
+DAYS = list(range(348, 358))   # 10 day files, more than the cache holds
+
+
+def _t(day):
+    return datetime(2026, 12, 23 - (357 - day), 12, 0, tzinfo=UTC)
+
+
+def test_threads_hammering_vtec(tmp_path):
+    for d in DAYS:
+        write_day(tmp_path, "COD0OPSRAP", day=d, value=10 * (d - 347))
+    s = GimStore(tmp_path)
+    errors = []
+
+    def work(k):
+        try:
+            for n in range(200):
+                d = DAYS[(k + n) % len(DAYS)]
+                v = s.vtec(40, -90, _t(d))
+                assert v is not None and v.vtec_tecu == pytest.approx(float(d - 347))
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    ths = [threading.Thread(target=work, args=(k,)) for k in range(8)]
+    [th.start() for th in ths]
+    [th.join() for th in ths]
+    assert not errors
+
+
+def test_lru_caps_at_eight_and_evicts_least_recent(tmp_path):
+    for d in DAYS:
+        write_day(tmp_path, "COD0OPSRAP", day=d, value=10)
+    s = GimStore(tmp_path)
+    for d in DAYS[:8]:
+        s.vtec(40, -90, _t(d))
+    assert len(s._cache) == 8
+    s.vtec(40, -90, _t(DAYS[0]))          # touch the oldest: day 348 is now most recent
+    s.vtec(40, -90, _t(DAYS[8]))          # ninth file evicts the least recent: day 349
+    names = {k[0].name for k in s._cache}
+    assert len(s._cache) == 8
+    assert any("2026348" in n for n in names) and not any("2026349" in n for n in names)
+
+
+def test_unchanged_dir_is_not_relisted(tmp_path, monkeypatch):
+    write_day(tmp_path, "COD0OPSRAP", day=357, value=200)
+    calls = []
+    real = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: (calls.append(1), real(self))[1])
+    s = GimStore(tmp_path)
+    for _ in range(3):
+        s.vtec(40, -90, T357_12Z)
+    assert len(calls) == 1
+
+
+def test_file_replaced_in_place_is_reparsed(tmp_path):
+    p = write_day(tmp_path, "COD0OPSRAP", day=357, value=200)
+    s = GimStore(tmp_path)
+    assert s.vtec(40, -90, T357_12Z).vtec_tecu == pytest.approx(20.0)
+    write_day(tmp_path, "COD0OPSRAP", day=357, value=300)
+    st = os.stat(p)
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    assert s.vtec(40, -90, T357_12Z).vtec_tecu == pytest.approx(30.0)
