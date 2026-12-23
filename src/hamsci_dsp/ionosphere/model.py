@@ -458,7 +458,7 @@ class IonosphericModel:
         and the day-of-year (P-H17). Globbing on the year alone returned
         whichever same-year file happened to be downloaded most recently —
         almost never the right day. Supports the modern
-        (IGS0OPSFIN_YYYYDDD0000_..._GIM.INX.gz) and legacy (igsgDDD0.YYi.Z)
+        (IGS0OPS*_YYYYDDD0000_..._GIM.INX.gz) and legacy (igsgDDD0.YYi.Z)
         filename patterns.
         """
         if self.ionex_dir is None or not self.ionex_dir.exists():
@@ -468,9 +468,11 @@ class IonosphericModel:
         yy = timestamp.strftime('%y')
         ddd = f"{timestamp.timetuple().tm_yday:03d}"
 
-        # Modern: ...YYYYDDD0000...   Legacy: ...DDD0.YYi...
+        # Modern: IGS0OPS*_YYYYDDD0000_...   Legacy: ...DDD0.YYi...
+        # IGS long names only: CODE forecast products (COD0OPSP0D_, ...)
+        # carry the same YYYYDDD token and must not change a delay.
         patterns = (
-            f"*{yyyy}{ddd}*",
+            f"IGS0OPS*_{yyyy}{ddd}0000_*",
             f"*{ddd}0.{yy}i*",
             f"*{ddd}0.{yy}I*",
         )

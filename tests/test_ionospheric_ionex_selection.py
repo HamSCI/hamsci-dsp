@@ -64,3 +64,22 @@ class TestFindIonexFile:
         _touch(rapid, mtime=time.time() - 5000)
         _touch(final, mtime=time.time())
         assert _model(tmp_path)._find_ionex_file(_DATE) == final
+
+
+class TestIgsOnlySelection:
+    """The legacy IONEX tier reads IGS products only. CODE forecast files
+    (COD0OPSP0D_, COD0OPSP1D_, COD0OPSRAP_) share the station folder and carry
+    the same YYYYDDD token, but they must not change a computed delay."""
+
+    def test_cod_forecast_for_today_is_ignored(self, tmp_path):
+        _touch(tmp_path / "COD0OPSP0D_20263570000_01D_01H_GIM.INX.gz")
+        m = IonosphericModel(enable_iri=False, ionex_dir=tmp_path)
+        assert m._find_ionex_file(
+            datetime(2026, 12, 23, 12, tzinfo=timezone.utc)) is None
+
+    def test_igs_rapid_selected_when_cod_present_same_day(self, tmp_path):
+        rapid = tmp_path / "IGS0OPSRAP_20260740000_01D_02H_GIM.INX.gz"
+        cod = tmp_path / "COD0OPSRAP_20260740000_01D_01H_GIM.INX.gz"
+        _touch(rapid, mtime=time.time() - 5000)
+        _touch(cod, mtime=time.time())  # newest, must still be ignored
+        assert _model(tmp_path)._find_ionex_file(_DATE) == rapid
