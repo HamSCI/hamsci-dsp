@@ -316,6 +316,18 @@ class GiroMeasurement:
 # IONOSPHERIC DATA SERVICE
 # =============================================================================
 
+def _chapman_base_label(point_source: str) -> str:
+    """Normalise an ``IonoGridPoint.source`` to giro|wamipe|iri|climatology."""
+    src = point_source or ""
+    if "giro" in src:
+        return "giro"
+    if "wamipe" in src:
+        return "wamipe"
+    if "iri" in src:
+        return "iri"
+    return "climatology"
+
+
 class IonoDataService:
     """
     Background service for fetching and caching ionospheric data.
@@ -1369,6 +1381,31 @@ class IonoDataService:
         Returns:
             Tuple of (altitudes_km, Ne_m3) arrays
         """
+        altitudes, Ne, _source = self.get_electron_density_profile_with_source(
+            lat, lon, utc_time
+        )
+        return altitudes, Ne
+
+    def get_electron_density_profile_with_source(
+        self,
+        lat: float,
+        lon: float,
+        utc_time: Optional[datetime] = None
+    ) -> Tuple[np.ndarray, np.ndarray, str]:
+        """
+        The profile ``get_electron_density_profile`` returns, and where it
+        came from.
+
+        The source reads ``"wamipe3d"`` when the WAM-IPE grid supplied the
+        3D profile.  Otherwise the service built a Chapman layer from the 2D
+        parameters, and the source reads ``"chapman:"`` followed by the
+        parameters' origin, taken from ``point.source``: ``giro`` when a GIRO
+        ionosonde corrected them, else ``wamipe``, else ``iri``, else
+        ``climatology``.
+
+        Returns:
+            Tuple of (altitudes_km, Ne_m3, source)
+        """
         # Try WAM-IPE 3D data first
         with self._grid_lock:
             grid = self._current_grid
@@ -1376,11 +1413,12 @@ class IonoDataService:
         if grid is not None:
             profile = grid.get_electron_density_profile(lat, lon)
             if profile is not None:
-                return profile
+                return profile[0], profile[1], "wamipe3d"
         
         # Construct Chapman layer profile from 2D parameters
         point = self.get_iono_params(lat, lon, utc_time)
-        return self._chapman_profile(point)
+        altitudes, Ne = self._chapman_profile(point)
+        return altitudes, Ne, "chapman:" + _chapman_base_label(point.source)
     
     def get_tec_along_path(
         self,

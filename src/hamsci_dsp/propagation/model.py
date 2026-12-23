@@ -181,6 +181,17 @@ class ModeArrival:
     # stays exactly as the model produced it.
     exceeds_group_path_ceiling: bool = False
 
+    # The electron-density profile the ionospheric delay integrated, for
+    # comparison against a global ionosphere map's TEC at the same point.
+    # Reported only; nothing here feeds back into the delay.  The profile
+    # fields stay None when the delay came from the TEC fallback, and all
+    # five stay None for an infeasible mode.
+    profile_vtec_tecu: Optional[float] = None  # trapezoid ∫Ne dh, TECU
+    profile_top_km: Optional[float] = None     # top altitude of the profile
+    profile_source: Optional[str] = None       # "wamipe3d" or "chapman:<base>"
+    ref_lat: Optional[float] = None            # first reflection point, deg
+    ref_lon: Optional[float] = None
+
     @property
     def uncertainty_3sigma_ms(self) -> float:
         """3-sigma uncertainty — the convention used by the arrival-window
@@ -734,7 +745,7 @@ class HFPropagationModel:
             self.receiver_lat, self.receiver_lon,
             station_lat, station_lon, first_reflect_frac
         )
-        iono_delay_ms = self._compute_iono_delay(
+        iono_delay_ms, profile_info = self._compute_iono_delay_with_profile(
             frequency_mhz=frequency_mhz,
             n_hops=n_hops,
             iono_params=iono_params,
@@ -743,6 +754,8 @@ class HFPropagationModel:
             utc_time=utc_time,
             elevation_deg=elevation_deg
         )
+        if profile_info is None:
+            profile_info = {}
         
         total_delay_ms = geometric_delay_ms + iono_delay_ms
 
@@ -812,6 +825,11 @@ class HFPropagationModel:
             foF2_MHz=foF2,
             muf_MHz=muf,
             exceeds_group_path_ceiling=exceeds_ceiling,
+            profile_vtec_tecu=profile_info.get('vtec_tecu'),
+            profile_top_km=profile_info.get('top_km'),
+            profile_source=profile_info.get('source'),
+            ref_lat=reflect_lat,
+            ref_lon=reflect_lon,
         )
     
     def _compute_iono_delay(
@@ -834,20 +852,67 @@ class HFPropagationModel:
         Returns:
             Ionospheric excess group delay in milliseconds
         """
+        delay_ms, _profile_info = self._compute_iono_delay_with_profile(
+            frequency_mhz=frequency_mhz,
+            n_hops=n_hops,
+            iono_params=iono_params,
+            midpoint_lat=midpoint_lat,
+            midpoint_lon=midpoint_lon,
+            utc_time=utc_time,
+            elevation_deg=elevation_deg
+        )
+        return delay_ms
+
+    def _compute_iono_delay_with_profile(
+        self,
+        frequency_mhz: float,
+        n_hops: int,
+        iono_params: Dict,
+        midpoint_lat: float,
+        midpoint_lon: float,
+        utc_time: datetime,
+        elevation_deg: float
+    ) -> Tuple[float, Optional[Dict]]:
+        """
+        ``_compute_iono_delay``, and the profile it integrated.
+
+        The service supplies the profile once.  The delay integrates those
+        arrays exactly as before, and the profile's vertical TEC comes from
+        the same arrays afterwards, so reporting it cannot move the delay.
+
+        Returns:
+            ``(delay_ms, profile_info)``.  ``profile_info`` holds
+            ``vtec_tecu``, ``top_km`` and ``source`` when the profile path
+            produced the delay, and is None when the TEC fallback did.
+        """
         # Try numerical integration through electron density profile
         service = self._get_iono_service()
         if service is not None:
             try:
-                altitudes, Ne = service.get_electron_density_profile(
-                    midpoint_lat, midpoint_lon, utc_time
+                profile_source = None
+                with_source = getattr(
+                    service, 'get_electron_density_profile_with_source', None
                 )
+                if with_source is not None:
+                    altitudes, Ne, profile_source = with_source(
+                        midpoint_lat, midpoint_lon, utc_time
+                    )
+                else:
+                    # A service without the source-reporting call still
+                    # integrates its profile; only the label goes missing.
+                    altitudes, Ne = service.get_electron_density_profile(
+                        midpoint_lat, midpoint_lon, utc_time
+                    )
                 if altitudes is not None and len(altitudes) > 0:
-                    return self._integrate_group_delay(
+                    delay_ms = self._integrate_group_delay(
                         altitudes_km=altitudes,
                         Ne_m3=Ne,
                         frequency_mhz=frequency_mhz,
                         n_hops=n_hops,
                         elevation_deg=elevation_deg
+                    )
+                    return delay_ms, self._profile_info(
+                        altitudes, Ne, profile_source
                     )
             except Exception as e:
                 logger.debug(f"Ne profile integration failed: {e}")
@@ -858,7 +923,33 @@ class HFPropagationModel:
             frequency_mhz=frequency_mhz,
             n_hops=n_hops,
             elevation_deg=elevation_deg
-        )
+        ), None
+
+    @staticmethod
+    def _profile_info(
+        altitudes_km, Ne_m3, source: Optional[str]
+    ) -> Dict:
+        """Vertical TEC and top of an integrated profile, for reporting.
+
+        Never raises: the delay already stands, and a failure here must not
+        send the caller to the TEC fallback.  On failure the TEC and top
+        read None and the source still reports.
+        """
+        try:
+            alts = np.asarray(altitudes_km, dtype=float)
+            ne = np.asarray(Ne_m3, dtype=float)
+            # Trapezoid ∫Ne dh, altitudes km -> m, el/m² -> TECU.
+            column_m2 = float(
+                np.sum(0.5 * (ne[1:] + ne[:-1]) * np.diff(alts)) * 1e3
+            )
+            return {
+                'vtec_tecu': column_m2 / 1e16,
+                'top_km': float(np.max(alts)),
+                'source': source,
+            }
+        except Exception as e:
+            logger.debug(f"profile TEC failed: {e}")
+            return {'vtec_tecu': None, 'top_km': None, 'source': source}
     
     def _integrate_group_delay(
         self,

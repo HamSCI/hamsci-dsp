@@ -1,0 +1,290 @@
+{
+ "chapman/CHU/10.0/1E": {
+  "delay_ms": 5.452822990529918,
+  "geometric_delay_ms": 5.177770153660867,
+  "iono_delay_ms": 0.27505283686905124,
+  "is_feasible": true
+ },
+ "chapman/CHU/10.0/1F": {
+  "delay_ms": 5.752332930552116,
+  "geometric_delay_ms": 5.571937426928876,
+  "iono_delay_ms": 0.1803955036232396,
+  "is_feasible": true
+ },
+ "chapman/CHU/10.0/2F": {
+  "delay_ms": 6.784906238567528,
+  "geometric_delay_ms": 6.5640925527904725,
+  "iono_delay_ms": 0.22081368577705524,
+  "is_feasible": true
+ },
+ "chapman/CHU/10.0/3F": {
+  "delay_ms": 8.213650108764512,
+  "geometric_delay_ms": 7.944777915532787,
+  "iono_delay_ms": 0.2688721932317241,
+  "is_feasible": true
+ },
+ "chapman/CHU/5.0/1E": {
+  "delay_ms": 5.509476201205417,
+  "geometric_delay_ms": 5.177770153660867,
+  "iono_delay_ms": 0.33170604754455,
+  "is_feasible": true
+ },
+ "chapman/CHU/5.0/1F": {
+  "delay_ms": 5.772533640947494,
+  "geometric_delay_ms": 5.571937426928876,
+  "iono_delay_ms": 0.2005962140186179,
+  "is_feasible": true
+ },
+ "chapman/CHU/5.0/2F": {
+  "delay_ms": 6.801941067863861,
+  "geometric_delay_ms": 6.5640925527904725,
+  "iono_delay_ms": 0.23784851507338908,
+  "is_feasible": true
+ },
+ "chapman/CHU/5.0/3F": {
+  "delay_ms": 8.23245525467372,
+  "geometric_delay_ms": 7.944777915532787,
+  "iono_delay_ms": 0.28767733914093435,
+  "is_feasible": true
+ },
+ "chapman/WWV/10.0/1E": {
+  "delay_ms": 4.090115003329286,
+  "geometric_delay_ms": 3.843470390482128,
+  "iono_delay_ms": 0.2466446128471584,
+  "is_feasible": true
+ },
+ "chapman/WWV/10.0/1F": {
+  "delay_ms": 4.462191648308391,
+  "geometric_delay_ms": 4.319324557030865,
+  "iono_delay_ms": 0.14286709127752545,
+  "is_feasible": true
+ },
+ "chapman/WWV/10.0/2F": {
+  "delay_ms": 5.725982952466289,
+  "geometric_delay_ms": 5.538978658799265,
+  "iono_delay_ms": 0.18700429366702384,
+  "is_feasible": true
+ },
+ "chapman/WWV/10.0/3F": {
+  "delay_ms": 7.3623293257785996,
+  "geometric_delay_ms": 7.1210463127041015,
+  "iono_delay_ms": 0.24128301307449818,
+  "is_feasible": true
+ },
+ "chapman/WWV/5.0/1E": {
+  "delay_ms": 4.131086525359031,
+  "geometric_delay_ms": 3.843470390482128,
+  "iono_delay_ms": 0.28761613487690324,
+  "is_feasible": true
+ },
+ "chapman/WWV/5.0/1F": {
+  "delay_ms": 4.474020961987072,
+  "geometric_delay_ms": 4.319324557030865,
+  "iono_delay_ms": 0.15469640495620698,
+  "is_feasible": true
+ },
+ "chapman/WWV/5.0/2F": {
+  "delay_ms": 5.738577309002848,
+  "geometric_delay_ms": 5.538978658799265,
+  "iono_delay_ms": 0.1995986502035821,
+  "is_feasible": true
+ },
+ "chapman/WWV/5.0/3F": {
+  "delay_ms": 7.37792903835024,
+  "geometric_delay_ms": 7.1210463127041015,
+  "iono_delay_ms": 0.2568827256461385,
+  "is_feasible": true
+ },
+ "grid/CHU/10.0/1E": {
+  "delay_ms": 5.362724111573501,
+  "geometric_delay_ms": 5.177770153660867,
+  "iono_delay_ms": 0.18495395791263355,
+  "is_feasible": true
+ },
+ "grid/CHU/10.0/1F": {
+  "delay_ms": 5.696966209461162,
+  "geometric_delay_ms": 5.571937426928876,
+  "iono_delay_ms": 0.12502878253228517,
+  "is_feasible": true
+ },
+ "grid/CHU/10.0/2F": {
+  "delay_ms": 6.718383055005699,
+  "geometric_delay_ms": 6.5640925527904725,
+  "iono_delay_ms": 0.15429050221522625,
+  "is_feasible": true
+ },
+ "grid/CHU/10.0/3F": {
+  "delay_ms": 8.133066280901286,
+  "geometric_delay_ms": 7.944777915532787,
+  "iono_delay_ms": 0.18828836536849858,
+  "is_feasible": true
+ },
+ "grid/CHU/5.0/1E": {
+  "delay_ms": 5.29580405221446,
+  "geometric_delay_ms": 5.177770153660867,
+  "iono_delay_ms": 0.11803389855359281,
+  "is_feasible": true
+ },
+ "grid/CHU/5.0/1F": {
+  "delay_ms": 5.648404200765328,
+  "geometric_delay_ms": 5.571937426928876,
+  "iono_delay_ms": 0.07646677383645159,
+  "is_feasible": true
+ },
+ "grid/CHU/5.0/2F": {
+  "delay_ms": 6.656490625255751,
+  "geometric_delay_ms": 6.5640925527904725,
+  "iono_delay_ms": 0.09239807246527842,
+  "is_feasible": true
+ },
+ "grid/CHU/5.0/3F": {
+  "delay_ms": 8.057049034411467,
+  "geometric_delay_ms": 7.944777915532787,
+  "iono_delay_ms": 0.11227111887868085,
+  "is_feasible": true
+ },
+ "grid/WWV/10.0/1E": {
+  "delay_ms": 4.010811199590997,
+  "geometric_delay_ms": 3.843470390482128,
+  "iono_delay_ms": 0.16734080910886992,
+  "is_feasible": true
+ },
+ "grid/WWV/10.0/1F": {
+  "delay_ms": 4.418848162491686,
+  "geometric_delay_ms": 4.319324557030865,
+  "iono_delay_ms": 0.09952360546082155,
+  "is_feasible": true
+ },
+ "grid/WWV/10.0/2F": {
+  "delay_ms": 5.669951261240322,
+  "geometric_delay_ms": 5.538978658799265,
+  "iono_delay_ms": 0.13097260244105685,
+  "is_feasible": true
+ },
+ "grid/WWV/10.0/3F": {
+  "delay_ms": 7.290164333702287,
+  "geometric_delay_ms": 7.1210463127041015,
+  "iono_delay_ms": 0.16911802099818563,
+  "is_feasible": true
+ },
+ "grid/WWV/5.0/1E": {
+  "delay_ms": 3.9487820443919266,
+  "geometric_delay_ms": 3.843470390482128,
+  "iono_delay_ms": 0.10531165390979863,
+  "is_feasible": true
+ },
+ "grid/WWV/5.0/1F": {
+  "delay_ms": 4.379443407209677,
+  "geometric_delay_ms": 4.319324557030865,
+  "iono_delay_ms": 0.06011885017881176,
+  "is_feasible": true
+ },
+ "grid/WWV/5.0/2F": {
+  "delay_ms": 5.617133744959922,
+  "geometric_delay_ms": 5.538978658799265,
+  "iono_delay_ms": 0.0781550861606571,
+  "is_feasible": true
+ },
+ "grid/WWV/5.0/3F": {
+  "delay_ms": 7.22172366625744,
+  "geometric_delay_ms": 7.1210463127041015,
+  "iono_delay_ms": 0.10067735355333868,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/10.0/1E": {
+  "delay_ms": 7.866296760957972,
+  "geometric_delay_ms": 5.177770153660867,
+  "iono_delay_ms": 2.6885266072971055,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/10.0/1F": {
+  "delay_ms": 7.351835158109137,
+  "geometric_delay_ms": 5.571937426928876,
+  "iono_delay_ms": 1.7798977311802602,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/10.0/2F": {
+  "delay_ms": 8.400689716591073,
+  "geometric_delay_ms": 6.5640925527904725,
+  "iono_delay_ms": 1.8365971638006005,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/10.0/3F": {
+  "delay_ms": 10.117690198196396,
+  "geometric_delay_ms": 7.944777915532787,
+  "iono_delay_ms": 2.1729122826636083,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/5.0/1E": {
+  "delay_ms": 15.931876582849288,
+  "geometric_delay_ms": 5.177770153660867,
+  "iono_delay_ms": 10.754106429188422,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/5.0/1F": {
+  "delay_ms": 12.691528351649918,
+  "geometric_delay_ms": 5.571937426928876,
+  "iono_delay_ms": 7.119590924721041,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/5.0/2F": {
+  "delay_ms": 13.910481207992873,
+  "geometric_delay_ms": 6.5640925527904725,
+  "iono_delay_ms": 7.346388655202402,
+  "is_feasible": true
+ },
+ "tec_fallback/CHU/5.0/3F": {
+  "delay_ms": 16.63642704618722,
+  "geometric_delay_ms": 7.944777915532787,
+  "iono_delay_ms": 8.691649130654433,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/10.0/1E": {
+  "delay_ms": 7.492249021409338,
+  "geometric_delay_ms": 3.843470390482128,
+  "iono_delay_ms": 3.6487786309272097,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/10.0/1F": {
+  "delay_ms": 5.589135679185845,
+  "geometric_delay_ms": 4.319324557030865,
+  "iono_delay_ms": 1.2698111221549804,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/10.0/2F": {
+  "delay_ms": 7.059877346225139,
+  "geometric_delay_ms": 5.538978658799265,
+  "iono_delay_ms": 1.520898687425874,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/10.0/3F": {
+  "delay_ms": 9.052728154197325,
+  "geometric_delay_ms": 7.1210463127041015,
+  "iono_delay_ms": 1.9316818414932242,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/5.0/1E": {
+  "delay_ms": 18.438584914190965,
+  "geometric_delay_ms": 3.843470390482128,
+  "iono_delay_ms": 14.595114523708839,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/5.0/1F": {
+  "delay_ms": 9.398569045650786,
+  "geometric_delay_ms": 4.319324557030865,
+  "iono_delay_ms": 5.0792444886199215,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/5.0/2F": {
+  "delay_ms": 11.622573408502761,
+  "geometric_delay_ms": 5.538978658799265,
+  "iono_delay_ms": 6.083594749703496,
+  "is_feasible": true
+ },
+ "tec_fallback/WWV/5.0/3F": {
+  "delay_ms": 14.847773678676997,
+  "geometric_delay_ms": 7.1210463127041015,
+  "iono_delay_ms": 7.726727365972897,
+  "is_feasible": true
+ }
+}
