@@ -12,9 +12,10 @@ IONEX files contain global VTEC maps on a lat/lon grid at a 2-hour cadence
 
 import gzip
 import logging
-from datetime import datetime
+import re
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional, Tuple
 
 import numpy as np
 
@@ -36,7 +37,11 @@ class IONEXParser:
             ionex_file: Path to IONEX file (.YYi or .YYi.Z)
         """
         self.ionex_file = Path(ionex_file)
-        self.maps = []  # List of (epoch, lat_grid, lon_grid, tec_grid)
+        self.maps = []  # List of (epoch, lat_grid, lon_grid, tec_grid); epochs UTC-aware, TEC in TECU, NaN = no value
+        self.epochs: List[datetime] = []
+        self.interval_s: int = 0
+        self.issued: Optional[datetime] = None
+        self.exponent: int = -1
         self._parse()
 
     def _parse(self):
@@ -79,7 +84,28 @@ class IONEXParser:
         lon_min, lon_max, lon_step = None, None, None
 
         for line in lines:
-            if 'LAT1 / LAT2 / DLAT' in line:
+            if 'END OF HEADER' in line:
+                break
+            if 'PGM / RUN BY / DATE' in line:
+                m = re.search(r'(\d{2}-[A-Za-z]{3}-\d{2})\s+(\d{2}:\d{2})', line[:60])
+                if m:
+                    try:
+                        self.issued = datetime.strptime(
+                            f"{m.group(1).title()} {m.group(2)}", "%d-%b-%y %H:%M"
+                        ).replace(tzinfo=timezone.utc)
+                    except ValueError:
+                        logger.warning(f"Unparseable issue time: {line.strip()}")
+            elif 'EXPONENT' in line:
+                try:
+                    self.exponent = int(line[:60].split()[0])
+                except (ValueError, IndexError):
+                    logger.warning(f"Unparseable EXPONENT: {line.strip()}")
+            elif line[60:].strip() == 'INTERVAL':
+                try:
+                    self.interval_s = int(float(line[:60].split()[0]))
+                except (ValueError, IndexError):
+                    logger.warning(f"Unparseable INTERVAL: {line.strip()}")
+            elif 'LAT1 / LAT2 / DLAT' in line:
                 try:
                     # Extract first 60 characters (data section)
                     data_section = line[:60].strip()
@@ -104,8 +130,6 @@ class IONEXParser:
                     logger.warning(f"Failed to parse LON line: {line.strip()} - {e}")
                     continue
 
-            elif 'END OF HEADER' in line:
-                break
 
         if lat_min is None or lon_min is None:
             raise ValueError(f"Failed to parse IONEX header - lat_min={lat_min}, lon_min={lon_min}")
@@ -113,6 +137,12 @@ class IONEXParser:
         # Create grids
         lat_grid = np.arange(lat_min, lat_max + lat_step/2, lat_step)
         lon_grid = np.arange(lon_min, lon_max + lon_step/2, lon_step)
+        # Files list latitudes north to south (negative DLAT); keep the grid
+        # ascending so searchsorted/interpolation work.  Rows are placed by
+        # nearest-latitude lookup, so the map stays consistent.
+        if lat_grid[0] > lat_grid[-1]:
+            lat_grid = lat_grid[::-1].copy()
+        scale = 10.0 ** self.exponent
 
         # Parse TEC maps
         current_map = None
@@ -122,13 +152,14 @@ class IONEXParser:
         for line in lines:
             if 'START OF TEC MAP' in line:
                 # New map
-                current_map = np.zeros((len(lat_grid), len(lon_grid)))
+                current_map = np.full((len(lat_grid), len(lon_grid)), np.nan)
                 lat_idx = 0
             elif 'EPOCH OF CURRENT MAP' in line:
                 # Extract epoch timestamp
                 parts = line.split()
                 year, month, day, hour, minute, second = map(int, parts[:6])
-                current_epoch = datetime(year, month, day, hour, minute, second)
+                current_epoch = datetime(year, month, day, hour, minute, second,
+                                         tzinfo=timezone.utc)
             elif 'LAT/LON1/LON2/DLON/H' in line:
                 # TEC data for this latitude
                 # Format: LAT LON1 LON2 DLON H (but LAT and LON1 may be concatenated like "87.5-180.0")
@@ -172,8 +203,9 @@ class IONEXParser:
                     continue
                 try:
                     values = [int(v) for v in line.split()]
-                    # IONEX uses 0.1 TECU units
-                    tec_values = np.array(values) * 0.1
+                    # TECU = integer * 10**EXPONENT; 9999 means no value.
+                    raw = np.array(values)
+                    tec_values = np.where(raw == 9999, np.nan, raw * scale)
                     # Fill longitude values for this latitude, continuing
                     # from where the previous continuation line stopped.
                     for i, val in enumerate(tec_values):
@@ -184,7 +216,41 @@ class IONEXParser:
                     # Skip lines that don't contain valid TEC data
                     continue
 
+        self.epochs = [m[0] for m in self.maps]
+        if not self.interval_s and len(self.epochs) > 1:
+            self.interval_s = int((self.epochs[1] - self.epochs[0]).total_seconds())
         logger.info(f"Parsed {len(self.maps)} TEC maps from {self.ionex_file}")
+
+    @staticmethod
+    def _utc(t: datetime) -> datetime:
+        """Naive datetimes are taken as UTC."""
+        return t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t.astimezone(timezone.utc)
+
+    def covers(self, t: datetime) -> bool:
+        """True iff the file's first epoch <= t <= its last epoch."""
+        if not self.epochs:
+            return False
+        return self.epochs[0] <= self._utc(t) <= self.epochs[-1]
+
+    def map_at(self, i: int) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(lat_grid, lon_grid, tec) of map i in TECU; no-value cells are NaN."""
+        _, lat_grid, lon_grid, tec = self.maps[i]
+        return lat_grid, lon_grid, tec
+
+    def value_at(self, i: int, lat: float, lon: float) -> Optional[float]:
+        """Bilinear VTEC (TECU) from map i alone.
+
+        Longitude is wrapped into the grid's own range, so -179.9, 180.0,
+        180.1 and -180.0 all work on a -180..180 grid.  Latitude beyond the
+        grid is held at the edge.  Returns None if any of the four corners
+        is NaN (IONEX 9999).
+        """
+        _, lat_grid, lon_grid, tec = self.maps[i]
+        lon0 = float(lon_grid[0])
+        lon = lon0 + (lon - lon0) % 360.0
+        lat = min(max(lat, float(lat_grid[0])), float(lat_grid[-1]))
+        v = self._bilinear_interpolate(lat, lon, lat_grid, lon_grid, tec)
+        return None if np.isnan(v) else float(v)
 
     def interpolate(self, lat: float, lon: float, timestamp: datetime) -> Optional[float]:
         """
@@ -192,57 +258,30 @@ class IONEXParser:
 
         Args:
             lat: Latitude (degrees, -90 to 90)
-            lon: Longitude (degrees, -180 to 180 or 0 to 360)
-            timestamp: UTC timestamp
+            lon: Longitude (degrees, any; wrapped into the grid's range)
+            timestamp: UTC timestamp (naive is taken as UTC)
 
         Returns:
-            VTEC in TECU, or None if not available
+            VTEC in TECU, or None if the time lies outside the file's span
+            or a needed grid corner has no value.
         """
-        if not self.maps:
+        if not self.maps or not self.covers(timestamp):
             return None
+        t = self._utc(timestamp)
 
-        # Normalize longitude to 0-360
-        if lon < 0:
-            lon += 360
+        before_idx = max(i for i, e in enumerate(self.epochs) if e <= t)
+        after_idx = min(i for i, e in enumerate(self.epochs) if e >= t)
 
-        # Find surrounding epochs
-        epochs = [m[0] for m in self.maps]
-
-        # Find closest epochs
-        before_idx = None
-        after_idx = None
-        for i, epoch in enumerate(epochs):
-            if epoch <= timestamp:
-                before_idx = i
-            if epoch >= timestamp and after_idx is None:
-                after_idx = i
-
-        if before_idx is None:
-            before_idx = 0
-        if after_idx is None:
-            after_idx = len(epochs) - 1
-
-        # Interpolate in time
         if before_idx == after_idx:
-            # Exact match or single map
-            epoch, lat_grid, lon_grid, tec_map = self.maps[before_idx]
-            vtec = self._bilinear_interpolate(lat, lon, lat_grid, lon_grid, tec_map)
-        else:
-            # Linear interpolation between two maps
-            epoch_before, lat_grid, lon_grid, tec_before = self.maps[before_idx]
-            epoch_after, _, _, tec_after = self.maps[after_idx]
+            return self.value_at(before_idx, lat, lon)
 
-            vtec_before = self._bilinear_interpolate(lat, lon, lat_grid, lon_grid, tec_before)
-            vtec_after = self._bilinear_interpolate(lat, lon, lat_grid, lon_grid, tec_after)
-
-            # Time weight
-            dt_total = (epoch_after - epoch_before).total_seconds()
-            dt_before = (timestamp - epoch_before).total_seconds()
-            weight = dt_before / dt_total if dt_total > 0 else 0
-
-            vtec = vtec_before * (1 - weight) + vtec_after * weight
-
-        return vtec
+        v0 = self.value_at(before_idx, lat, lon)
+        v1 = self.value_at(after_idx, lat, lon)
+        if v0 is None or v1 is None:
+            return None
+        dt_total = (self.epochs[after_idx] - self.epochs[before_idx]).total_seconds()
+        weight = (t - self.epochs[before_idx]).total_seconds() / dt_total if dt_total > 0 else 0
+        return v0 * (1 - weight) + v1 * weight
 
     def _bilinear_interpolate(
         self, lat: float, lon: float,

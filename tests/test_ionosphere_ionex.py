@@ -4,11 +4,12 @@ Split design §5.2: `ionex_parser` moves to hamsci-dsp verbatim (stdlib +
 numpy only).  The synthetic-file test here is new coverage — the parser
 previously had only ownership/caching tests in its consumer.
 """
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from hamsci_dsp.ionosphere.ionex import IONEXParser
+from ionex_fixtures import make_ionex
 
 # A minimal, well-formed IONEX file: 2.5°-lat / 5°-lon grid over a tiny
 # span, two epochs two hours apart, constant TEC per map (10.0 and 20.0
@@ -65,3 +66,60 @@ class TestParse:
         p = object.__new__(IONEXParser)
         p.maps = []
         assert p.interpolate(0.0, 0.0, datetime(2026, 1, 1)) is None
+
+
+class TestFileSemantics:
+    def test_exponent_respected(self, tmp_path):
+        a = IONEXParser(make_ionex(tmp_path / "a", exponent=-1, value=200))
+        b = IONEXParser(make_ionex(tmp_path / "b", exponent=0, value=20))
+        t = a.epochs[1]
+        assert a.interpolate(40, -90, t) == pytest.approx(20.0)
+        assert b.interpolate(40, -90, t) == pytest.approx(20.0)
+
+    def test_9999_is_no_value(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "c", exponent=-1, value=9999))
+        assert p.interpolate(40, -90, p.epochs[1]) is None
+
+    def test_outside_span_is_none_not_clamped(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "d", exponent=-1, value=200))
+        assert p.interpolate(40, -90, p.epochs[-1] + timedelta(minutes=1)) is None
+        assert p.interpolate(40, -90, p.epochs[0] - timedelta(minutes=1)) is None
+        assert p.covers(p.epochs[0]) and p.covers(p.epochs[-1])
+
+    def test_header_fields(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "e", exponent=-1, value=200))
+        assert p.interval_s == 3600 and p.exponent == -1
+        assert p.issued == datetime(2026, 12, 23, 7, 23, tzinfo=timezone.utc)
+        assert p.epochs[0] == datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc)
+        assert p.epochs == sorted(p.epochs) and len(p.epochs) == 3
+
+    def test_dateline_longitudes(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "f", exponent=-1, value=200))
+        for lon in (-179.9, 179.9, 180.0, 180.1, -180.0):
+            assert p.interpolate(0, lon, p.epochs[1]) == pytest.approx(20.0)
+
+    def test_value_at_dateline_blends_across_seam(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "g", exponent=-1, value=200))
+        for lon in (-179.9, 180.0, 180.1, -180.0, 540.0):
+            assert p.value_at(1, 10.0, lon) == pytest.approx(20.0)
+
+    def test_value_at_nan_corner_is_none(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "h", exponent=-1, value=200))
+        lat_grid, lon_grid, tec = p.map_at(1)
+        assert not (tec != tec).any()
+        i = int(abs(lat_grid - 40).argmin())
+        j = int(abs(lon_grid - -90).argmin())
+        p.maps[1][3][i, j] = float("nan")
+        assert p.value_at(1, 41.0, -89.0) is None
+        assert p.value_at(1, -40.0, 100.0) == pytest.approx(20.0)
+
+    def test_map_at_marks_9999_nan(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "i", exponent=-1, value=9999))
+        _, _, tec = p.map_at(0)
+        assert (tec != tec).all()
+
+    def test_time_blend_between_maps(self, tmp_path):
+        p = IONEXParser(make_ionex(tmp_path / "j", values=[100, 200, 300]))
+        t = p.epochs[0] + timedelta(minutes=30)
+        assert p.interpolate(20, 20, t) == pytest.approx(15.0)
+        assert p.interpolate(20, 20, t.replace(tzinfo=None)) == pytest.approx(15.0)
