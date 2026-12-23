@@ -1,9 +1,14 @@
 """GimStore: ranked, covering, rotated GIM lookup (Task 3)."""
 import logging
+import os
+import threading
+import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
+from hamsci_dsp.ionosphere import gim as gim_mod
 from hamsci_dsp.ionosphere.gim import RANK, GimStore
 from tests.ionex_fixtures import BULGE_PEAK, write_bulge_day, write_day
 
@@ -101,12 +106,6 @@ def test_new_file_seen_after_dir_change(tmp_path):
 
 
 # -- thread safety and caching contract -----------------------------------
-import os
-import threading
-from pathlib import Path
-
-from hamsci_dsp.ionosphere import gim as gim_mod
-
 DAYS = list(range(348, 358))   # 10 day files, more than the cache holds
 
 
@@ -114,25 +113,55 @@ def _t(day):
     return datetime(2026, 12, 23 - (357 - day), 12, 0, tzinfo=UTC)
 
 
-def test_threads_hammering_vtec(tmp_path):
-    for d in DAYS:
-        write_day(tmp_path, "COD0OPSRAP", day=d, value=10 * (d - 347))
-    s = GimStore(tmp_path)
-    errors = []
+@pytest.fixture
+def slow_parser(monkeypatch):
+    """Real parser, but construction sleeps 50 ms and is counted per path."""
+    counts = {}
+    real = gim_mod.IONEXParser
+
+    def wrapper(path):
+        counts[Path(path)] = counts.get(Path(path), 0) + 1
+        time.sleep(0.05)
+        return real(path)
+
+    monkeypatch.setattr(gim_mod, "IONEXParser", wrapper)
+    return counts
+
+
+def _run_threads(n, fn):
+    barrier, errors, out = threading.Barrier(n), [], []
 
     def work(k):
         try:
-            for n in range(200):
-                d = DAYS[(k + n) % len(DAYS)]
-                v = s.vtec(40, -90, _t(d))
-                assert v is not None and v.vtec_tecu == pytest.approx(float(d - 347))
+            barrier.wait()
+            out.append(fn(k))
         except Exception as e:  # noqa: BLE001
             errors.append(e)
 
-    ths = [threading.Thread(target=work, args=(k,)) for k in range(8)]
+    ths = [threading.Thread(target=work, args=(k,)) for k in range(n)]
     [th.start() for th in ths]
     [th.join() for th in ths]
+    return out, errors
+
+
+def test_concurrent_calls_parse_once(tmp_path, slow_parser):
+    write_day(tmp_path, "COD0OPSRAP", day=357, value=200)
+    s = GimStore(tmp_path)
+    out, errors = _run_threads(8, lambda k: s.vtec(40, -90, T357_12Z))
+    assert not errors and len(out) == 8
+    assert all(v == out[0] and v.vtec_tecu == pytest.approx(20.0) for v in out)
+    assert list(slow_parser.values()) == [1]
+
+
+def test_concurrent_calls_keep_cache_capped(tmp_path, slow_parser):
+    for d in DAYS[:9]:
+        write_day(tmp_path, "COD0OPSRAP", day=d, value=10 * (d - 347))
+    s = GimStore(tmp_path)
+    out, errors = _run_threads(
+        9, lambda k: (DAYS[k], s.vtec(40, -90, _t(DAYS[k])).vtec_tecu))
     assert not errors
+    assert all(v == pytest.approx(float(d - 347)) for d, v in out)
+    assert len(s._cache) <= 8
 
 
 def test_lru_caps_at_eight_and_evicts_least_recent(tmp_path):
