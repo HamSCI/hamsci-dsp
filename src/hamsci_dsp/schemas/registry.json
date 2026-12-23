@@ -1,5 +1,5 @@
 {
-    "registry_version": "1.2.0",
+    "registry_version": "1.3.0",
     "description": "Schema registry mapping data products to schema versions",
     "last_updated": "2026-05-20T19:30:00Z",
     "data_dictionary": "data_dictionary.json",
@@ -93,6 +93,12 @@
             "description": "Per-minute differential dTEC RMS between frequency pairs for the same station",
             "replaces": []
         },
+        "L2_iono_tec_check": {
+            "current_version": "v1",
+            "schema_file": "l2_iono_tec_check_v1.json",
+            "description": "Timing check: profile VTEC versus global ionosphere map VTEC at the reference location",
+            "replaces": []
+        },
         "DIAG_chrony_stats": {
             "current_version": "v1",
             "schema_file": "diag_chrony_stats_v1.json",
@@ -110,6 +116,10 @@
         "1.2.0": {
             "date": "2026-05-20",
             "changes": "Phase 4 Step 1: add DIAG_chrony_stats (chrony diagnostic snapshot, SQLite-only)"
+        },
+        "1.3.0": {
+            "date": "2026-12-23",
+            "changes": "Add L2_iono_tec_check; L3 dtec schema 1.2.0 (GIM anchor columns)"
         }
     }
 }

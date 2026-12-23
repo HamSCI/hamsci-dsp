@@ -1,5 +1,5 @@
 {
-    "schema_version": "1.1.0",
+    "schema_version": "1.2.0",
     "data_product": "L3A_dtec",
     "description": "Carrier-phase differential TEC (dTEC) time series, anchored to GNSS VTEC (preferred) or group-delay absolute TEC",
     "cadence_seconds": 60,
@@ -74,6 +74,26 @@
             "units": "TECU"
         },
         {
+            "name": "anchor_sigma_tecu",
+            "type": "float",
+            "required": false,
+            "description": "One-sigma uncertainty of the anchor TEC (for ANCHORED_GIM, the map's own RMS value; null if unknown)",
+            "units": "TECU"
+        },
+        {
+            "name": "anchor_product",
+            "type": "string",
+            "required": false,
+            "description": "Name of the map product that supplied the anchor (e.g. COD0OPSP0D); null for non-map anchors"
+        },
+        {
+            "name": "anchor_age_h",
+            "type": "float",
+            "required": false,
+            "description": "Age of the anchor source at the measurement time, in hours; null for non-map anchors",
+            "units": "h"
+        },
+        {
             "name": "is_anchored",
             "type": "boolean",
             "required": true,
@@ -83,8 +103,8 @@
             "name": "anchor_status",
             "type": "string",
             "required": false,
-            "enum": ["ANCHORED", "ANCHORED_GNSS", "ANCHORED_GROUP_DELAY", "ANCHOR_LOW_CONF", "NO_ANCHOR"],
-            "description": "Anchor state: ANCHORED_GNSS=GNSS overhead VTEC applied, ANCHORED_GROUP_DELAY=HF group-delay TEC applied, ANCHORED=legacy (either source), ANCHOR_LOW_CONF=TEC available but confidence<0.5, NO_ANCHOR=no anchor available"
+            "enum": ["ANCHORED", "ANCHORED_GNSS", "ANCHORED_GROUP_DELAY", "ANCHORED_GIM", "ANCHOR_LOW_CONF", "NO_ANCHOR"],
+            "description": "Anchor state: ANCHORED_GNSS=GNSS overhead VTEC applied, ANCHORED_GROUP_DELAY=HF group-delay TEC applied, ANCHORED_GIM=global ionosphere map (GIM) VTEC at the reference point applied as the anchor, ANCHORED=legacy (either source), ANCHOR_LOW_CONF=TEC available but confidence<0.5, NO_ANCHOR=no anchor available"
         },
         {
             "name": "sigma_noise_tecu",

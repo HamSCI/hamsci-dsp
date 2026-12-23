@@ -136,5 +136,97 @@ class TestSchemaStructure:
                 assert len(schema['quality_flags']) > 0
 
 
+def _field(schema, name):
+    return next(f for f in schema['fields'] if f['name'] == name)
+
+
+def test_dtec_has_gim_anchor():
+    s = get_schema('L3', 'dtec')
+    assert s['schema_version'] == '1.2.0'
+    assert 'ANCHORED_GIM' in _field(s, 'anchor_status')['enum']
+    names = {f['name'] for f in s['fields']}
+    assert {'anchor_sigma_tecu', 'anchor_product', 'anchor_age_h'} <= names
+    for n in ('anchor_sigma_tecu', 'anchor_product', 'anchor_age_h'):
+        assert _field(s, n)['required'] is False
+
+
+def test_iono_tec_check_schema_and_registry():
+    s = get_schema('L2', 'iono_tec_check')
+    assert s['data_product'] == 'L2_iono_tec_check'
+    assert s['cadence_seconds'] == 600
+    assert s['processing_level'] == 'L2'
+    reg = get_registry()
+    assert reg['registry_version'] == '1.3.0'
+    assert reg['data_products']['L2_iono_tec_check']['schema_file'] == 'l2_iono_tec_check_v1.json'
+    required = {f['name'] for f in s['fields'] if f['required']}
+    assert required == {'timestamp_utc', 'receiver', 'transmitter', 'frequency_mhz',
+                        'mode', 'ref_lat', 'ref_lon', 'profile_source', 'profile_vtec_tecu'}
+    optional = {f['name'] for f in s['fields'] if not f['required']}
+    assert optional == {'profile_top_km', 'gim_vtec_tecu', 'gim_sigma_tecu',
+                        'gim_product', 'gim_age_h'}
+
+
+_CHECK_BASE = dict(
+    timestamp_utc='2026-12-23T12:00:00Z', receiver='AC0G-B4', transmitter='WWV',
+    frequency_mhz=10.0, mode='1F2', ref_lat=38.9, ref_lon=-92.1,
+    profile_source='IRI', profile_vtec_tecu=21.5,
+)
+
+
+def test_iono_tec_check_registered_and_writes(tmp_path):
+    from hamsci_dsp.io.dual_writer import make_data_product_writer
+    from hamsci_dsp.io.sqlite_reader import make_data_product_reader
+    cfg = {'sqlite_path': str(tmp_path / 't.db')}
+    w = make_data_product_writer(output_dir=tmp_path, product_level='L2',
+                                 product_name='iono_tec_check', channel='AGGREGATED',
+                                 processing_version='1.0.0', station_metadata={},
+                                 storage_config=cfg)
+    w.write_measurement(dict(_CHECK_BASE, gim_vtec_tecu=None, gim_product=None))
+    w.write_measurement(dict(_CHECK_BASE, timestamp_utc='2026-12-23T12:10:00Z',
+                             profile_top_km=450.0, gim_vtec_tecu=20.1, gim_sigma_tecu=2.0,
+                             gim_product='COD0OPSP0D', gim_age_h=3.5))
+    w.close()
+    r = make_data_product_reader(tmp_path, 'L2', 'iono_tec_check', 'AGGREGATED',
+                                 storage_config=cfg)
+    rows = r.read_time_range('2026-12-23T00:00:00Z', '2026-12-23T23:59:59Z')
+    r.close()
+    assert len(rows) == 2
+    assert rows[0]['gim_product'] is None
+    assert rows[1]['gim_product'] == 'COD0OPSP0D'
+    assert rows[1]['gim_age_h'] == 3.5
+
+
+def test_old_dtec_table_gains_columns(tmp_path):
+    import sqlite3
+    from hamsci_dsp.io.dual_writer import make_data_product_writer
+    db = tmp_path / 'old.db'
+    s = get_schema('L3', 'dtec')
+    new = {'anchor_sigma_tecu', 'anchor_product', 'anchor_age_h'}
+    tp = {'float': 'REAL', 'integer': 'INTEGER', 'boolean': 'INTEGER'}
+    cols = ['channel TEXT NOT NULL'] + [
+        f"{f['name']} {tp.get(f['type'], 'TEXT')}" for f in s['fields']
+        if f['name'] not in new and f['name'] != 'channel']
+    con = sqlite3.connect(db)
+    con.execute('CREATE TABLE L3_dtec (%s)' % ', '.join(cols))
+    con.commit(); con.close()
+    w = make_data_product_writer(output_dir=tmp_path, product_level='L3',
+                                 product_name='dtec', channel='AGGREGATED',
+                                 storage_config={'sqlite_path': str(db)})
+    w.write_measurement(dict(
+        timestamp_utc='2026-12-23T12:00:00Z', minute_boundary=1766491200, station='WWV',
+        channel='WWV_10000', frequency_mhz=10.0, n_ticks=55, dtec_mean_tecu=1.0,
+        dtec_std_tecu=0.1, dtec_rate_tecu_per_s=0.01, is_anchored=True,
+        anchor_status='ANCHORED_GIM', anchor_tec_tecu=20.0, anchor_sigma_tecu=2.0,
+        anchor_product='COD0OPSP0D', anchor_age_h=3.5, quality_flag='GOOD',
+        processing_version='1.0.0'))
+    w.close()
+    con = sqlite3.connect(db)
+    have = {r[1] for r in con.execute('PRAGMA table_info(L3_dtec)')}
+    row = con.execute('SELECT anchor_product, anchor_age_h FROM L3_dtec').fetchone()
+    con.close()
+    assert new <= have
+    assert row == ('COD0OPSP0D', 3.5)
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

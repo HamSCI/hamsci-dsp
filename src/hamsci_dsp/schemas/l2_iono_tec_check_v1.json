@@ -1,0 +1,107 @@
+{
+    "schema_version": "1.0.0",
+    "data_product": "L2_iono_tec_check",
+    "description": "Timing check: VTEC from the profile used for propagation delay versus the global ionosphere map VTEC at the same reference location",
+    "cadence_seconds": 600,
+    "processing_level": "L2",
+    "quality_flags": {
+        "GOOD": "Profile and map VTEC both present",
+        "MARGINAL": "Map VTEC absent; profile VTEC only",
+        "BAD": "Profile VTEC unusable"
+    },
+    "fields": [
+        {
+            "name": "timestamp_utc",
+            "type": "string",
+            "format": "iso8601",
+            "required": true,
+            "description": "Start of the 10-minute comparison window (ISO 8601, UTC)"
+        },
+        {
+            "name": "receiver",
+            "type": "string",
+            "required": true,
+            "description": "Receiving station ID (e.g. AC0G-B4)"
+        },
+        {
+            "name": "transmitter",
+            "type": "string",
+            "required": true,
+            "description": "Broadcast transmitter (e.g. WWV, CHU)"
+        },
+        {
+            "name": "frequency_mhz",
+            "type": "float",
+            "required": true,
+            "description": "Carrier frequency",
+            "units": "MHz"
+        },
+        {
+            "name": "mode",
+            "type": "string",
+            "required": true,
+            "description": "Propagation mode used for the path (e.g. 1F2)"
+        },
+        {
+            "name": "ref_lat",
+            "type": "float",
+            "required": true,
+            "description": "Latitude of the reference (ionospheric pierce or midpoint) location",
+            "units": "deg"
+        },
+        {
+            "name": "ref_lon",
+            "type": "float",
+            "required": true,
+            "description": "Longitude of the reference location",
+            "units": "deg"
+        },
+        {
+            "name": "profile_source",
+            "type": "string",
+            "required": true,
+            "description": "Source of the electron-density profile (e.g. IRI, ionosonde)"
+        },
+        {
+            "name": "profile_vtec_tecu",
+            "type": "float",
+            "required": true,
+            "description": "VTEC integrated from the profile",
+            "units": "TECU"
+        },
+        {
+            "name": "profile_top_km",
+            "type": "float",
+            "required": false,
+            "description": "Upper height of the profile integration",
+            "units": "km"
+        },
+        {
+            "name": "gim_vtec_tecu",
+            "type": "float",
+            "required": false,
+            "description": "Global ionosphere map VTEC at the reference location (null if no map available)",
+            "units": "TECU"
+        },
+        {
+            "name": "gim_sigma_tecu",
+            "type": "float",
+            "required": false,
+            "description": "One-sigma uncertainty of the map VTEC",
+            "units": "TECU"
+        },
+        {
+            "name": "gim_product",
+            "type": "string",
+            "required": false,
+            "description": "Map product name (e.g. COD0OPSP0D)"
+        },
+        {
+            "name": "gim_age_h",
+            "type": "float",
+            "required": false,
+            "description": "Age of the map data relative to the window, in hours",
+            "units": "h"
+        }
+    ]
+}
