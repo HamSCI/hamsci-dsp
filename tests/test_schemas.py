@@ -160,9 +160,9 @@ def test_iono_tec_check_schema_and_registry():
     assert reg['data_products']['L2_iono_tec_check']['schema_file'] == 'l2_iono_tec_check_v1.json'
     required = {f['name'] for f in s['fields'] if f['required']}
     assert required == {'timestamp_utc', 'receiver', 'transmitter', 'frequency_mhz',
-                        'mode', 'ref_lat', 'ref_lon', 'profile_source', 'profile_vtec_tecu'}
+                        'mode', 'ref_lat', 'ref_lon'}
     optional = {f['name'] for f in s['fields'] if not f['required']}
-    assert optional == {'profile_top_km', 'gim_vtec_tecu', 'gim_sigma_tecu',
+    assert optional == {'profile_source', 'profile_vtec_tecu', 'profile_top_km', 'gim_vtec_tecu', 'gim_sigma_tecu',
                         'gim_product', 'gim_age_h'}
 
 
@@ -194,6 +194,28 @@ def test_iono_tec_check_registered_and_writes(tmp_path):
     assert rows[0]['gim_product'] is None
     assert rows[1]['gim_product'] == 'COD0OPSP0D'
     assert rows[1]['gim_age_h'] == 3.5
+
+
+def test_iono_tec_check_row_with_no_profile_and_no_gim(tmp_path):
+    from hamsci_dsp.io.dual_writer import make_data_product_writer
+    from hamsci_dsp.io.sqlite_reader import make_data_product_reader
+    cfg = {'sqlite_path': str(tmp_path / 'n.db')}
+    w = make_data_product_writer(output_dir=tmp_path, product_level='L2',
+                                 product_name='iono_tec_check', channel='AGGREGATED',
+                                 storage_config=cfg)
+    row = {k: v for k, v in _CHECK_BASE.items()
+           if k not in ('profile_source', 'profile_vtec_tecu')}
+    w.write_measurement(dict(row, profile_source=None, profile_vtec_tecu=None,
+                             gim_vtec_tecu=None, gim_sigma_tecu=None,
+                             gim_product=None, gim_age_h=None))
+    w.close()
+    r = make_data_product_reader(tmp_path, 'L2', 'iono_tec_check', 'AGGREGATED',
+                                 storage_config=cfg)
+    rows = r.read_time_range('2026-12-23T00:00:00Z', '2026-12-23T23:59:59Z')
+    r.close()
+    assert len(rows) == 1
+    assert rows[0]['profile_source'] is None and rows[0]['profile_vtec_tecu'] is None
+    assert rows[0]['ref_lat'] == 38.9
 
 
 def test_old_dtec_table_gains_columns(tmp_path):

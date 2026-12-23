@@ -59,13 +59,13 @@
         {
             "name": "profile_source",
             "type": "string",
-            "required": true,
+            "required": false,
             "description": "Source of the electron-density profile (e.g. IRI, ionosonde)"
         },
         {
             "name": "profile_vtec_tecu",
             "type": "float",
-            "required": true,
+            "required": false,
             "description": "VTEC integrated from the profile",
             "units": "TECU"
         },
