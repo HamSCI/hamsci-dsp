@@ -123,3 +123,19 @@ class TestFileSemantics:
         t = p.epochs[0] + timedelta(minutes=30)
         assert p.interpolate(20, 20, t) == pytest.approx(15.0)
         assert p.interpolate(20, 20, t.replace(tzinfo=None)) == pytest.approx(15.0)
+
+
+def test_latitude_varying_map_keeps_north_north_and_south_south(tmp_path):
+    """The file lists latitudes north to south; the parser flips the axis.
+
+    TEC rises with latitude (10 + lat/10 TECU: 18 at +80, 2 at -80), so a
+    flipped latitude axis returns 2 at +80 and 18 at -80.  The mirrored
+    values fail both assertions.
+    """
+    path = make_ionex(tmp_path, exponent=-1, n_maps=1,
+                      grid_fn=lambda k, lat, lon: round((10.0 + lat / 10.0) * 10))
+    p = IONEXParser(path)
+    t = datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc)
+    assert p.interpolate(80.0, 0.0, t) == pytest.approx(18.0, abs=1e-6)
+    assert p.interpolate(-80.0, 0.0, t) == pytest.approx(2.0, abs=1e-6)
+    assert p.interpolate(80.0, 0.0, t) > p.interpolate(-80.0, 0.0, t)

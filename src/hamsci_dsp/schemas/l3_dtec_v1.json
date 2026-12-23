@@ -77,7 +77,7 @@
             "name": "anchor_sigma_tecu",
             "type": "float",
             "required": false,
-            "description": "One-sigma uncertainty of the anchor TEC (for ANCHORED_GIM, the map's own RMS value; null if unknown)",
+            "description": "One-sigma uncertainty of the anchor TEC (for ANCHORED_GIM, a fixed per-product sigma: final 2, rapid 3, forecast 5 TECU plus 0.1 TECU per hour of forecast age; null if unknown)",
             "units": "TECU"
         },
         {
@@ -90,7 +90,7 @@
             "name": "anchor_age_h",
             "type": "float",
             "required": false,
-            "description": "Age of the anchor source at the measurement time, in hours; null for non-map anchors",
+            "description": "Hours since the forecast was issued; null for final and rapid maps and for non-map anchors",
             "units": "h"
         },
         {

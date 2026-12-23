@@ -46,21 +46,21 @@
             "name": "ref_lat",
             "type": "float",
             "required": true,
-            "description": "Latitude of the reference (ionospheric pierce or midpoint) location",
+            "description": "Latitude of the mode's first reflection point",
             "units": "deg"
         },
         {
             "name": "ref_lon",
             "type": "float",
             "required": true,
-            "description": "Longitude of the reference location",
+            "description": "Longitude of the mode's first reflection point",
             "units": "deg"
         },
         {
             "name": "profile_source",
             "type": "string",
             "required": false,
-            "description": "Source of the electron-density profile (e.g. IRI, ionosonde)"
+            "description": "Source of the electron-density profile (e.g. wamipe3d, chapman:giro, chapman:wamipe, chapman:iri, chapman:climatology)"
         },
         {
             "name": "profile_vtec_tecu",
@@ -100,7 +100,7 @@
             "name": "gim_age_h",
             "type": "float",
             "required": false,
-            "description": "Age of the map data relative to the window, in hours",
+            "description": "Hours since the forecast was issued; null for final and rapid maps",
             "units": "h"
         }
     ]
