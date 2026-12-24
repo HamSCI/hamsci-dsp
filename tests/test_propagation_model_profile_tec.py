@@ -1,4 +1,8 @@
-"""The model reports the Ne profile it integrated; its delays stay bit-identical.
+"""The model reports the Ne profile it integrated; its delays stay identical.
+
+On the machine that recorded the baseline the delays match to the bit.  On
+another numpy build (the publish workflow's) the last bit of a float can
+differ, so the check allows 1e-12 relative, a femtosecond on a delay of ms.
 
 The baseline ``tests/golden/profile_tec_baseline.json`` came from the model
 as it stood before this change, on the network-free fixtures in
@@ -35,17 +39,23 @@ def _trapezoid_tecu(alts_km, ne_m3):
     return s / 1e16
 
 
-# --- bit identity ---------------------------------------------------------
+# --- identity -------------------------------------------------------------
 
-def test_delays_bit_identical(cache_dir, baseline_arrivals):
+REL = 1e-12
+
+
+def test_delays_identical(cache_dir, baseline_arrivals):
     current = fx.run_cases(cache_dir)
     assert set(current) == set(baseline_arrivals)
     for key, b in baseline_arrivals.items():
         a = current[key]
-        assert (a["delay_ms"], a["iono_delay_ms"], a["geometric_delay_ms"],
-                a["is_feasible"]) == (
-            b["delay_ms"], b["iono_delay_ms"], b["geometric_delay_ms"],
-            b["is_feasible"]), key
+        assert a["is_feasible"] == b["is_feasible"], key
+        for field in ("delay_ms", "iono_delay_ms", "geometric_delay_ms"):
+            x, y = a[field], b[field]
+            if x is None or y is None:
+                assert x is y, (key, field)
+            else:
+                assert math.isclose(x, y, rel_tol=REL, abs_tol=REL), (key, field, x, y)
 
 
 def test_baseline_covers_both_stations_and_frequencies(baseline_arrivals):
