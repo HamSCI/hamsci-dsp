@@ -36,6 +36,13 @@ _SUPPORTED_SCHEMAS = {"v1"}
 DEFAULT_PATH = Path("/run/hf-timestd/authority.json")
 DEFAULT_FRESHNESS_SEC = 60.0
 
+#: No label takes an offset larger than this.  The offset is the error of
+#: radiod's clock, 0 to 25 ms across the fleet, while an offset computed
+#: across a radiod restart is the age of the old RTP counter: AI6VN +197 s
+#: and AC0G-B2 -20,721 s, 2026-12-28, where two recorders applied it and
+#: labelled their slots 5 h 45 min early.
+MAX_APPLICABLE_OFFSET_NS = 30_000_000_000
+
 
 @dataclass
 class AuthoritySnapshot:
@@ -86,10 +93,20 @@ class AuthoritySnapshot:
         adjudicated tier's, or the held offset of an A0 coast (Michael,
         2026-12-15, I3).  A coast's labels are uncorrected but they are the
         station's best; its U grows, and the record blocks carry that U, so
-        a client applies them rather than falling back to its own clock."""
-        if self.rtp_to_utc_offset_ns is None:
+        a client applies them rather than falling back to its own clock.
+
+        False for an implausible offset (``offset_implausible``): the label
+        then rides radiod's own clock, uncorrected and reported as such."""
+        if self.rtp_to_utc_offset_ns is None or self.offset_implausible:
             return False
         return self.t_level_active is not None or self.coasting
+
+    @property
+    def offset_implausible(self) -> bool:
+        """True iff an offset is published that no working radiod clock could
+        need (beyond ``MAX_APPLICABLE_OFFSET_NS``)."""
+        off = self.rtp_to_utc_offset_ns
+        return off is not None and abs(off) > MAX_APPLICABLE_OFFSET_NS
 
     @property
     def offset_seconds(self) -> float:
@@ -677,6 +694,15 @@ def acquire_anchor_utc(
             logger.warning("authority read failed at anchor: %s", exc)
             snapshot = None
     usable = snapshot is not None and snapshot.offset_usable
+    # Not on a re-pin, which slot recorders repeat every tick.
+    if (anchor_hint_utc is None
+            and getattr(snapshot, "offset_implausible", False) is True):
+        logger.warning(
+            "hf-timestd's RTP->UTC offset of %+.3f s REFUSED (limit %.0f s): "
+            "it belongs to an RTP counter radiod no longer runs.  This anchor "
+            "rides radiod's own clock, uncorrected.",
+            snapshot.rtp_to_utc_offset_ns / 1e9,
+            MAX_APPLICABLE_OFFSET_NS / 1e9)
     # The schema publishes the integer; seconds derive from it here so any
     # snapshot carrying the published field will do.
     offset_ns = int(snapshot.rtp_to_utc_offset_ns) if usable else None
