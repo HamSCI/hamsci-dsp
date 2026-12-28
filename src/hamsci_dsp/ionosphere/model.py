@@ -118,6 +118,8 @@ from pathlib import Path
 
 import numpy as np
 
+from hamsci_dsp.ionosphere.iri_share import shared
+
 from hamsci_dsp.ionosphere.ionex import IONEXParser
 from hamsci_dsp.constants import C_KM_MS as C_LIGHT_KM_MS
 from hamsci_dsp.ionosphere.solar import solar_position
@@ -585,25 +587,34 @@ class IonosphericModel:
             
             # Call IRI-2016
             # We only need heights, not full profile, so use minimal altitude range
-            result = self._iri_module.IRI(
-                time=timestamp,
-                altkmrange=(100, 500, 50),  # 100-500 km in 50 km steps
-                glat=latitude,
-                glon=longitude
-            )
-            
-            # Extract peak heights + foF2 + TEC from IRI output. IRI
-            # returns hmF2, hmF1, hmE as single values; foF2 is the F2
-            # critical frequency in MHz, needed by HFPropagationModel for
-            # the MUF check (omitting it left the propagation model on a
-            # hardcoded 8.0 MHz default); TEC is the vertical TEC in TECU,
-            # surfaced so the propagation model's IRI tier uses real TEC
-            # rather than a fixed placeholder (P-M13).
-            hmF2 = self._extract_scalar(result.get('hmF2'), DEFAULT_F2_LAYER_HEIGHT_KM)
-            hmF1 = self._extract_scalar(result.get('hmF1'), DEFAULT_F1_LAYER_HEIGHT_KM)
-            hmE = self._extract_scalar(result.get('hmE'), DEFAULT_E_LAYER_HEIGHT_KM)
-            foF2 = self._extract_scalar(result.get('foF2'), None)
-            tec_tecu = self._extract_scalar(result.get('TEC'), None)
+            def run_iri() -> Dict[str, float]:
+                result = self._iri_module.IRI(
+                    time=timestamp,
+                    altkmrange=(100, 500, 50),  # 100-500 km in 50 km steps
+                    glat=latitude,
+                    glon=longitude
+                )
+                # Extract peak heights + foF2 + TEC from IRI output. IRI
+                # returns hmF2, hmF1, hmE as single values; foF2 is the F2
+                # critical frequency in MHz, needed by HFPropagationModel for
+                # the MUF check (omitting it left the propagation model on a
+                # hardcoded 8.0 MHz default); TEC is the vertical TEC in TECU,
+                # surfaced so the propagation model's IRI tier uses real TEC
+                # rather than a fixed placeholder (P-M13).
+                return {
+                    'hmF2': self._extract_scalar(result.get('hmF2'), DEFAULT_F2_LAYER_HEIGHT_KM),
+                    'hmF1': self._extract_scalar(result.get('hmF1'), DEFAULT_F1_LAYER_HEIGHT_KM),
+                    'hmE': self._extract_scalar(result.get('hmE'), DEFAULT_E_LAYER_HEIGHT_KM),
+                    'foF2': self._extract_scalar(result.get('foF2'), None),
+                    'TEC': self._extract_scalar(result.get('TEC'), None),
+                }
+
+            # The driver sees whole seconds and str() of the position.
+            iri = shared(
+                f"{self._iri_version} {timestamp:%Y-%m-%d %H:%M:%S} "
+                f"{latitude} {longitude} 100 500 50", run_iri)
+            hmF2, hmF1, hmE = iri['hmF2'], iri['hmF1'], iri['hmE']
+            foF2, tec_tecu = iri['foF2'], iri['TEC']
 
             # Sanity check on values
             if not (150 < hmF2 < 500):

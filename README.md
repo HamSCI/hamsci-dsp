@@ -22,6 +22,9 @@ extras:
 | `iri` | `PyIRI` (pure Python; pulls scipy, pandas, matplotlib, netCDF4) | global foF2/hmF2 grids from daily F10.7: `hamsci_dsp.ionosphere.pyiri_grid` |
 | `tomography` | `scipy` | E/F-layer tomography in `hamsci_dsp.ionosphere.tomography` |
 
+Several processes on one machine that ask IRI for the same points can share the results: set
+`HAMSCI_IRI_SHARE_DIR` to a tmpfs folder all of them can write.
+
 ```bash
 pip install 'hamsci-dsp[iono,tomography]'
 ```
