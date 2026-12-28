@@ -94,3 +94,19 @@ def test_a_windowed_profile_with_its_own_response_gives_the_same_components():
     assert len(b) >= 2
     for tau, _a in truth:
         assert _nearest_us(b, tau, 1.0) < 0.5 and _nearest_us(a, tau, 1.0) < 0.5
+
+
+def test_joint_fit_matches_least_squares():
+    from hamsci_dsp.chirp.clean import joint_fit
+    rng = np.random.default_rng(3)
+    A = np.abs(rng.standard_normal((20_000, 8)))
+    y = A @ np.arange(1.0, 9.0) + 0.1 * rng.standard_normal(20_000)
+    assert np.allclose(joint_fit(A, y), np.linalg.lstsq(A, y, rcond=None)[0], rtol=1e-10)
+
+
+def test_joint_fit_survives_a_repeated_column():
+    from hamsci_dsp.chirp.clean import joint_fit
+    a = np.random.default_rng(4).standard_normal(5_000)
+    A = np.stack([a, a], axis=1)                    # no unique answer: the SVD decides
+    got = joint_fit(A, 3 * a)
+    assert np.allclose(got, np.linalg.lstsq(A, 3 * a, rcond=None)[0])
