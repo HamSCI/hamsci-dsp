@@ -72,6 +72,18 @@ def _refine(p: np.ndarray, i: int) -> float:
     return i + (0.5 * (a - c) / den if den < 0 else 0.0)
 
 
+def joint_fit(A: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Least-squares amplitudes by the normal equations: k x k, k <= 12,
+    where an SVD would factor the whole N x k matrix."""
+    G = A.T @ A
+    try:
+        if np.linalg.cond(G) < 1e10:
+            return np.linalg.solve(G, A.T @ y)
+    except np.linalg.LinAlgError:
+        pass
+    return np.linalg.lstsq(A, y, rcond=None)[0]
+
+
 def clean(profile: np.ndarray, wf: Waveform, fs: float, *,
           floor_db: float = 10.0, max_comp: int = 12, response=None,
           period_s: Optional[float] = None):
@@ -113,13 +125,13 @@ def clean(profile: np.ndarray, wf: Waveform, fs: float, *,
         taus.append(tau)
         cols.append(response(tau))
         A = np.stack(cols, axis=1)
-        amps = np.linalg.lstsq(A, sig, rcond=None)[0]
+        amps = joint_fit(A, sig)
         while (amps < 0).any():          # drop components the fit rejects
             keep = amps > 0
             taus = [t for t, k in zip(taus, keep) if k]
             cols = [c for c, k in zip(cols, keep) if k]
             A = np.stack(cols, axis=1)
-            amps = np.linalg.lstsq(A, sig, rcond=None)[0]
+            amps = joint_fit(A, sig)
         res = sig - A @ amps
     pairs = sorted(zip(taus, (10 * np.log10(a / floor) for a in amps)),
                    key=lambda c: -c[1])
